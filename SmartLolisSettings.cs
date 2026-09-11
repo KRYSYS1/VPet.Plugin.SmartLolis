@@ -35,15 +35,40 @@ namespace VPet.Plugin.SmartLolis
         public string PollySecretKey { get; set; } = "";
         public string PollyRegion { get; set; } = "us-east-1";
         public string PollyVoiceId { get; set; } = "Tatyana";
+        public string FishAudioApiKey { get; set; } = "";
+        public string FishAudioModel { get; set; } = "";
+        public string FishAudioVoiceId { get; set; } = "";
+        public string OpenAiTtsApiKey { get; set; } = "";
+        public string OpenAiTtsModel { get; set; } = "tts-1";
+        public string OpenAiTtsVoice { get; set; } = "alloy";
+        public string CustomTtsFormat { get; set; } = "";
+        public string CustomTtsApiUrl { get; set; } = "";
+        public string CustomTtsApiKey { get; set; } = "";
+        public string CustomTtsModel { get; set; } = "tts-1";
+        public string CustomTtsVoiceId { get; set; } = "";
         public string UiLanguage { get; set; } = "en";
         public string SystemPrompt { get; set; } = "You are Smart Lolis, a cute and clever desktop companion. Reply briefly, warmly, and with personality.";
         public int MaxTokens { get; set; } = 512;
-        public int MaxHistoryMessages { get; set; } = 16;
+        public int MaxHistoryMessages { get; set; } = 20;
         public bool EnableLlm { get; set; } = true;
         public bool EnableStreaming { get; set; } = true;
         public bool EnableTts { get; set; } = true;
         public bool EnableCommandMode { get; set; } = true;
         public bool EnableVoiceInputButton { get; set; } = true;
+        public bool EnableAutoMemoryCompression { get; set; } = true;
+        public int MemoryCompressionThreshold { get; set; } = 20;
+        public bool EnableInitiative { get; set; } = false;
+        public int InitiativeIntervalMinutes { get; set; } = 30;
+        public bool EnableVision { get; set; } = false;
+        public bool EnableSelfManagement { get; set; } = false;
+        public bool EnableImageGeneration { get; set; } = false;
+        public string ImageGenProvider { get; set; } = "LLM";
+        public string ImageGenApiUrl { get; set; } = "";
+        public Dictionary<string, string> ImageGenApiKeys { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public string ImageGenModel { get; set; } = "dall-e-3";
+        public string ImageGenSize { get; set; } = "1024x1024";
+        public string ImageGenStylePrompt { get; set; } = "cute cartoon style, soft colors, simple children's drawing";
+        public int TtsVolume { get; set; } = 80;
 
         private static string GetSettingsPath(MainPlugin plugin)
         {
@@ -108,8 +133,21 @@ namespace VPet.Plugin.SmartLolis
                 {
                     ApiUrl = "https://openrouter.ai/api/v1/chat/completions",
                     ApiKey = OpenRouterApiKey ?? "",
-                    Model = OpenRouterModel ?? "openrouter/free"
+                    Model = OpenRouterModel ?? "google/gemma-4-31b-it:free"
                 };
+            }
+
+            if (LlmProviderConfigs.TryGetValue("OpenRouter", out var orConfig))
+            {
+                if (orConfig.Model == "meta-llama/llama-3.3-8b-instruct:free"
+                    || orConfig.Model == "google/gemma-3-27b-it:free"
+                    || orConfig.Model == "qwen/qwen2.5-vl-32b-instruct:free"
+                    || orConfig.Model == "nvidia/nemotron-nano-12b-v2-vl:free"
+                    || orConfig.Model == "google/gemma-4-31b-it:free"
+                    || orConfig.Model == "microsoft/mai-ds-r1:free")
+                {
+                    orConfig.Model = "openrouter/free";
+                }
             }
         }
 
@@ -128,8 +166,8 @@ namespace VPet.Plugin.SmartLolis
                 ["GitHub"] = new() { ApiUrl = "https://models.inference.ai.azure.com/chat/completions", Model = "gpt-4o-mini" },
                 ["Cohere"] = new() { ApiUrl = "https://api.cohere.ai/v1/chat/completions", Model = "command-r" },
                 ["Cerebras"] = new() { ApiUrl = "https://api.cerebras.ai/v1/chat/completions", Model = "llama-3.3-70b" },
-                ["Mistral"] = new() { ApiUrl = "https://api.mistral.ai/v1/chat/completions", Model = "mistral-large-latest" },
-                ["OpenRouter"] = new() { ApiUrl = "https://openrouter.ai/api/v1/chat/completions", Model = "meta-llama/llama-3.3-8b-instruct:free" },
+                ["Mistral"] = new() { ApiUrl = "https://api.mistral.ai/v1/chat/completions", Model = "pixtral-12b-2409" },
+                ["OpenRouter"] = new() { ApiUrl = "https://openrouter.ai/api/v1/chat/completions", Model = "openrouter/free" },
                 ["LM Studio"] = new() { ApiUrl = "http://localhost:1234/v1/chat/completions", Model = "" },
                 ["Custom"] = new() { ApiUrl = "", Model = "" },
             };
@@ -138,6 +176,32 @@ namespace VPet.Plugin.SmartLolis
             {
                 if (!LlmProviderConfigs.ContainsKey(kvp.Key))
                     LlmProviderConfigs[kvp.Key] = kvp.Value;
+            }
+
+            if (string.IsNullOrWhiteSpace(ImageGenProvider))
+                ImageGenProvider = "LLM";
+            if (string.IsNullOrWhiteSpace(ImageGenModel))
+                ImageGenModel = "dall-e-3";
+            if (string.IsNullOrWhiteSpace(ImageGenSize))
+                ImageGenSize = "1024x1024";
+
+            if (CustomTtsFormat == "Fish Audio" || CustomTtsFormat == "OpenAI")
+            {
+                if (CustomTtsFormat == "Fish Audio")
+                {
+                    if (string.IsNullOrEmpty(FishAudioApiKey)) FishAudioApiKey = CustomTtsApiKey ?? "";
+                    if (string.IsNullOrEmpty(FishAudioModel)) FishAudioModel = CustomTtsModel ?? "";
+                    if (string.IsNullOrEmpty(FishAudioVoiceId)) FishAudioVoiceId = CustomTtsVoiceId ?? "";
+                }
+                else
+                {
+                    if (OpenAiTtsApiKey == "" && !string.IsNullOrEmpty(CustomTtsApiKey)) OpenAiTtsApiKey = CustomTtsApiKey;
+                    if (!string.IsNullOrEmpty(CustomTtsModel)) OpenAiTtsModel = CustomTtsModel;
+                    if (!string.IsNullOrEmpty(CustomTtsVoiceId)) OpenAiTtsVoice = CustomTtsVoiceId;
+                }
+                if (CustomTtsApiUrl == "https://api.fish.audio/v1/tts" || CustomTtsApiUrl == "https://api.openai.com/v1/audio/speech")
+                    CustomTtsApiUrl = "";
+                CustomTtsFormat = "Migrated";
             }
         }
 
@@ -148,6 +212,44 @@ namespace VPet.Plugin.SmartLolis
             if (LlmProviderConfigs.TryGetValue(provider, out var config))
                 return config;
             return LlmProviderConfigs["Groq"];
+        }
+
+        public string GetImageGenApiUrl()
+        {
+            EnsureDefaults();
+            if (ImageGenProvider == "LLM")
+            {
+                var config = GetActiveLlmConfig();
+                return config.ApiUrl;
+            }
+            return ImageGenApiUrl ?? "";
+        }
+
+        public string GetImageGenApiKey()
+        {
+            EnsureDefaults();
+            if (ImageGenProvider == "LLM")
+            {
+                var config = GetActiveLlmConfig();
+                return config.ApiKey ?? "";
+            }
+            if (ImageGenApiKeys != null && ImageGenApiKeys.TryGetValue(ImageGenProvider ?? "", out var key))
+                return key ?? "";
+            return "";
+        }
+
+        public void SetImageGenApiKey(string key)
+        {
+            EnsureDefaults();
+            if (ImageGenProvider == "LLM")
+            {
+                var config = GetActiveLlmConfig();
+                config.ApiKey = key;
+                return;
+            }
+            if (ImageGenApiKeys == null)
+                ImageGenApiKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            ImageGenApiKeys[ImageGenProvider ?? ""] = key ?? "";
         }
     }
 }

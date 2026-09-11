@@ -5,6 +5,8 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
+using Newtonsoft.Json;
+using VPet_Simulator.Core;
 
 namespace VPet.Plugin.SmartLolis
 {
@@ -12,18 +14,96 @@ namespace VPet.Plugin.SmartLolis
     {
         private readonly SmartLolisSettings _settings;
         private readonly HttpClient _httpClient;
-        private readonly List<ConversationMessage> _history = new();
+        private readonly List<ConversationMessage> _storedHistory = new();
         private readonly object _historyLock = new();
         private readonly object _stateLock = new();
         private readonly OpenAiCompatibleProvider _llmProvider = new();
         private readonly GroqProvider _groqProvider = new();
         private string _currentActivitySummary = string.Empty;
         private string _recentActionSummary = string.Empty;
+        private string _compressedMemory = string.Empty;
+        private string _persistPath;
+        private Func<IGameSave> _getPetStats;
+        private Func<string> _getAvailableWorks;
+        private string _lastLlmResponseText = string.Empty;
 
         public SmartLolisService(SmartLolisSettings settings)
         {
             _settings = settings;
             _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+        }
+
+        public void SetPersistPath(string path)
+        {
+            _persistPath = path;
+            LoadPersistedData();
+        }
+
+        public void SetPetStatsProvider(Func<IGameSave> provider)
+        {
+            _getPetStats = provider;
+        }
+
+        public void SetAvailableWorksProvider(Func<string> provider)
+        {
+            _getAvailableWorks = provider;
+        }
+
+        private string GetPersistFilePath()
+        {
+            return _persistPath ?? "";
+        }
+
+        private void LoadPersistedData()
+        {
+            try
+            {
+                string path = GetPersistFilePath();
+                if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                    return;
+
+                string json = File.ReadAllText(path);
+                var data = JsonConvert.DeserializeObject<PersistedChatData>(json) ?? new PersistedChatData();
+                lock (_historyLock)
+                {
+                    _storedHistory.Clear();
+                    if (data.Messages != null)
+                        _storedHistory.AddRange(data.Messages);
+                    _compressedMemory = data.CompressedMemory ?? string.Empty;
+                }
+                SmartLolisLog.Info($"Chat history loaded: {_storedHistory.Count} messages, compressed memory: {(_compressedMemory.Length > 0 ? "yes" : "no")}.");
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("Failed to load persisted chat history.", ex);
+            }
+        }
+
+        private void PersistToFile()
+        {
+            try
+            {
+                string path = GetPersistFilePath();
+                if (string.IsNullOrEmpty(path))
+                    return;
+
+                PersistedChatData data;
+                lock (_historyLock)
+                {
+                    data = new PersistedChatData
+                    {
+                        Messages = _storedHistory.ToList(),
+                        CompressedMemory = _compressedMemory
+                    };
+                }
+
+                string json = JsonConvert.SerializeObject(data, Formatting.None);
+                File.WriteAllText(path, json);
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("Failed to persist chat history.", ex);
+            }
         }
 
         public async Task<string> SendMessageAsync(string userMessage, Action<string> onPartialResponse = null)
@@ -34,16 +114,21 @@ namespace VPet.Plugin.SmartLolis
             string providerName = GetLlmProviderName();
             SmartLolisLog.Info($"{providerName} request started. Message length: {userMessage.Length}");
 
-            IReadOnlyList<ConversationMessage> snapshot;
             lock (_historyLock)
             {
-                _history.Add(new ConversationMessage { Role = "user", Content = userMessage });
-                TrimHistory();
-                snapshot = _history.ToList().AsReadOnly();
+                _storedHistory.Add(new ConversationMessage { Role = "user", Content = userMessage });
+            }
+
+            IReadOnlyList<ConversationMessage> apiSnapshot;
+            lock (_historyLock)
+            {
+                int maxApi = _settings.MaxHistoryMessages > 0 ? _settings.MaxHistoryMessages : 16;
+                int skip = Math.Max(0, _storedHistory.Count - maxApi);
+                apiSnapshot = _storedHistory.Skip(skip).Select(MapForApi).ToList().AsReadOnly();
             }
 
             string fullResponse;
-            using (var request = BuildLlmRequest(snapshot))
+            using (var request = BuildLlmRequest(apiSnapshot))
             {
                 fullResponse = _settings.EnableStreaming
                     ? await SendStreamingRequestAsync(request, onPartialResponse)
@@ -53,22 +138,241 @@ namespace VPet.Plugin.SmartLolis
             if (!string.IsNullOrWhiteSpace(fullResponse))
             {
                 SmartLolisLog.Info($"{providerName} response completed. Response length: {fullResponse.Length}");
+                _lastLlmResponseText = fullResponse.Trim();
+                string cleanForHistory = StripActionTags(fullResponse);
+                if (string.IsNullOrWhiteSpace(cleanForHistory))
+                    cleanForHistory = "...";
                 lock (_historyLock)
                 {
-                    _history.Add(new ConversationMessage { Role = "assistant", Content = fullResponse });
-                    TrimHistory();
+                    _storedHistory.Add(new ConversationMessage { Role = "assistant", Content = cleanForHistory });
                 }
+                PersistToFile();
+
+                if (_settings.EnableAutoMemoryCompression && _settings.MemoryCompressionThreshold > 0)
+                {
+                    int count;
+                    lock (_historyLock) { count = _storedHistory.Count; }
+                    if (count >= _settings.MemoryCompressionThreshold)
+                    {
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await CompressHistoryAsync(4, _settings.UiLanguage ?? "en");
+                            }
+                            catch (Exception ex)
+                            {
+                                SmartLolisLog.Error("Auto memory compression failed.", ex);
+                            }
+                        });
+                    }
+                }
+            }
+            else
+            {
+                PersistToFile();
             }
 
             return fullResponse;
+        }
+
+        public async Task<string> SendMessageWithImageAsync(string userMessage, string imageBase64, Action<string> onPartialResponse = null)
+        {
+            if (string.IsNullOrWhiteSpace(userMessage) && string.IsNullOrWhiteSpace(imageBase64))
+                return string.Empty;
+
+            string providerName = GetLlmProviderName();
+            SmartLolisLog.Info($"{providerName} vision request started. Image size: {(imageBase64?.Length ?? 0)} chars, Message: {userMessage ?? ""}");
+
+            lock (_historyLock)
+            {
+                foreach (var msg in _storedHistory)
+                    msg.ImageBase64 = null;
+                _storedHistory.Add(new ConversationMessage { Role = "user", Content = userMessage ?? "Describe what you see in your own words — briefly and cutely, 1-2 sentences.", ImageBase64 = imageBase64 });
+            }
+
+            IReadOnlyList<ConversationMessage> apiSnapshot;
+            lock (_historyLock)
+            {
+                int maxApi = _settings.MaxHistoryMessages > 0 ? _settings.MaxHistoryMessages : 16;
+                int skip = Math.Max(0, _storedHistory.Count - maxApi);
+                apiSnapshot = _storedHistory.Skip(skip).Select(MapForApi).ToList().AsReadOnly();
+            }
+
+            string fullResponse;
+            using (var request = BuildLlmRequest(apiSnapshot))
+            {
+                fullResponse = _settings.EnableStreaming
+                    ? await SendStreamingRequestAsync(request, onPartialResponse)
+                    : await SendStandardRequestAsync(request);
+            }
+
+            if (!string.IsNullOrWhiteSpace(fullResponse))
+            {
+                SmartLolisLog.Info($"{providerName} vision response completed. Response length: {fullResponse.Length}");
+                _lastLlmResponseText = fullResponse.Trim();
+                string cleanForHistory = StripActionTags(fullResponse);
+                if (string.IsNullOrWhiteSpace(cleanForHistory))
+                    cleanForHistory = "...";
+                lock (_historyLock)
+                {
+                    _storedHistory.Add(new ConversationMessage { Role = "assistant", Content = cleanForHistory });
+                }
+                PersistToFile();
+            }
+            else
+            {
+                PersistToFile();
+            }
+
+            return fullResponse;
+        }
+
+        public async Task<string> GenerateInitiativeMessageAsync()
+        {
+            IReadOnlyList<ConversationMessage> recentHistory;
+            lock (_historyLock)
+            {
+                int take = Math.Min(6, _storedHistory.Count);
+                recentHistory = _storedHistory.Skip(_storedHistory.Count - take).Select(MapForApi).ToList().AsReadOnly();
+            }
+
+            var initiativeMessages = new List<ConversationMessage>();
+
+            initiativeMessages.Add(new ConversationMessage
+            {
+                Role = "system",
+                Content = BuildEffectiveSystemPrompt() + "\n\nYou are initiating a conversation on your own. The user hasn't spoken yet. Based on your current stats, mood, and any past context, say something brief and natural in character. React to your state (hungry, tired, bored, happy, etc.). Keep it short (1-2 sentences). Be spontaneous and cute. Do NOT mention that you were prompted to speak."
+            });
+
+            foreach (var msg in recentHistory)
+                initiativeMessages.Add(msg);
+
+            initiativeMessages.Add(new ConversationMessage
+            {
+                Role = "user",
+                Content = "..."
+            });
+
+            using var request = BuildLlmRequest(initiativeMessages);
+            return _settings.EnableStreaming
+                ? await SendStreamingRequestAsync(request, null)
+                : await SendStandardRequestAsync(request);
         }
 
         public void ClearHistory()
         {
             lock (_historyLock)
             {
-                _history.Clear();
+                _storedHistory.Clear();
+                _compressedMemory = string.Empty;
             }
+            PersistToFile();
+        }
+
+        public List<ConversationMessage> GetHistorySnapshot()
+        {
+            lock (_historyLock)
+            {
+                return _storedHistory.ToList();
+            }
+        }
+
+        public string GetCompressedMemory()
+        {
+            lock (_historyLock)
+            {
+                return _compressedMemory;
+            }
+        }
+
+        public void SetCompressedMemory(string compressed)
+        {
+            lock (_historyLock)
+            {
+                _compressedMemory = compressed ?? string.Empty;
+            }
+            PersistToFile();
+        }
+
+        public void ReplaceHistory(List<ConversationMessage> newHistory)
+        {
+            lock (_historyLock)
+            {
+                _storedHistory.Clear();
+                if (newHistory != null)
+                    _storedHistory.AddRange(newHistory);
+            }
+            PersistToFile();
+        }
+
+        public async Task<string> CompressHistoryAsync(int keepRecentCount, string uiLanguage = "en")
+        {
+            List<ConversationMessage> snapshot;
+            string compressedSoFar;
+            lock (_historyLock)
+            {
+                snapshot = _storedHistory.ToList();
+                compressedSoFar = _compressedMemory;
+            }
+
+            if (snapshot.Count <= keepRecentCount)
+                return "Not enough messages to compress.";
+
+            int toCompress = snapshot.Count - keepRecentCount;
+            var oldMessages = snapshot.Take(toCompress).ToList();
+            var recentMessages = snapshot.Skip(toCompress).ToList();
+
+            var sb = new StringBuilder();
+            if (!string.IsNullOrWhiteSpace(compressedSoFar))
+                sb.AppendLine($"Previous summary:\n{compressedSoFar}");
+
+            sb.AppendLine("New conversations to summarize:");
+            foreach (var msg in oldMessages)
+                sb.AppendLine($"{msg.Role}: {msg.Content}");
+
+            string systemPrompt = "You are a memory compressor for an AI companion's conversation history. Create a structured summary that preserves:\n1. User's name, preferences, likes, dislikes, and personal details\n2. Key events, decisions, and important facts discussed\n3. Topics the user cares about and their opinions on them\n4. Any promises, plans, or commitments made\n5. Emotional context and relationship dynamics\n\nDo NOT include trivial small talk or greetings. Focus on information that would be lost and cannot be inferred later. YOU MUST detect the language used in the conversations and WRITE THE SUMMARY IN THAT SAME LANGUAGE. Use bullet points for clarity.";
+
+            var compressMessages = new List<ConversationMessage>
+            {
+                new() { Role = "system", Content = systemPrompt },
+                new() { Role = "user", Content = sb.ToString() }
+            };
+
+            var config = _settings.GetActiveLlmConfig();
+            using var request = _llmProvider.BuildRequest(
+                config.ApiUrl,
+                compressMessages,
+                "",
+                config.Model,
+                512,
+                false,
+                config.ApiKey);
+
+            string summary;
+            try
+            {
+                summary = await SendStandardRequestAsync(request);
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("Memory compression LLM request failed.", ex);
+                return $"Compression failed: {ex.Message}";
+            }
+
+            if (string.IsNullOrWhiteSpace(summary))
+                return "Compression returned empty result.";
+
+            lock (_historyLock)
+            {
+                _compressedMemory = summary.Trim();
+                _storedHistory.Clear();
+                _storedHistory.AddRange(recentMessages);
+            }
+            PersistToFile();
+
+            SmartLolisLog.Info($"Memory compressed: {toCompress} old messages summarized, {recentMessages.Count} recent kept.");
+            return summary.Trim();
         }
 
         public void SetCurrentActivity(string activitySummary)
@@ -93,6 +397,31 @@ namespace VPet.Plugin.SmartLolis
             {
                 _recentActionSummary = actionSummary?.Trim() ?? string.Empty;
             }
+        }
+
+        public bool WasLastLlmResponse(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(_lastLlmResponseText))
+                return false;
+            string normalized = text.Trim().Replace("\r\n", "\n").Replace("\r", "\n");
+            string lastNormalized = _lastLlmResponseText.Replace("\r\n", "\n").Replace("\r", "\n");
+            if (string.Equals(normalized, lastNormalized, StringComparison.Ordinal))
+                return true;
+            if (lastNormalized.Contains(normalized, StringComparison.Ordinal) && normalized.Length > 20)
+                return true;
+            return false;
+        }
+
+        public void AddExternalPetSpeech(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return;
+            lock (_historyLock)
+            {
+                _storedHistory.Add(new ConversationMessage { Role = "pet_game", Content = text.Trim() });
+            }
+            PersistToFile();
+            SmartLolisLog.Info($"External pet speech added to history: {text.Trim()}");
         }
 
         public async Task<string> TranscribeAudioAsync(byte[] audioData, string fileName = "smartlolis-mic.wav")
@@ -189,24 +518,83 @@ namespace VPet.Plugin.SmartLolis
 
             string currentActivity;
             string recentAction;
+            string compressedMemory;
             lock (_stateLock)
             {
                 currentActivity = _currentActivitySummary;
                 recentAction = _recentActionSummary;
             }
+            lock (_historyLock)
+            {
+                compressedMemory = _compressedMemory;
+            }
 
             var context = new StringBuilder();
+            if (!string.IsNullOrWhiteSpace(compressedMemory))
+                context.AppendLine($"Compressed memory of past conversations:\n{compressedMemory}");
+
             if (!string.IsNullOrWhiteSpace(currentActivity))
                 context.AppendLine($"Current activity state: {currentActivity}");
 
             if (!string.IsNullOrWhiteSpace(recentAction))
                 context.AppendLine($"Latest executed action: {recentAction}");
 
-            if (context.Length == 0)
-                return basePrompt;
+            if (_getPetStats != null)
+            {
+                try
+                {
+                    var save = _getPetStats();
+                    if (save != null)
+                    {
+                        var stats = new StringBuilder();
+                        stats.AppendLine($"energy={save.Strength:F0}/{save.StrengthMax:F0}");
+                        stats.AppendLine($"food={save.StrengthFood:F0}");
+                        stats.AppendLine($"drink={save.StrengthDrink:F0}");
+                        stats.AppendLine($"mood={save.Feeling:F0}/{save.FeelingMax:F0}");
+                        stats.AppendLine($"health={save.Health:F0}");
+                        stats.AppendLine($"affinity={save.Likability:F0}/{save.LikabilityMax:F0}");
+                        stats.AppendLine($"money={save.Money:F0}");
+                        stats.AppendLine($"level={save.Level}");
+                        context.AppendLine($"Stats (internal only, never quote numbers):\n{stats.ToString().TrimEnd()}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    SmartLolisLog.Error("Failed to read pet stats for system prompt.", ex);
+                }
+            }
 
-            context.AppendLine("Use this state naturally in your replies. Do not say you are reading hidden system context.");
+            if (_getAvailableWorks != null && _settings.EnableSelfManagement)
+            {
+                try
+                {
+                    string worksList = _getAvailableWorks();
+                    if (!string.IsNullOrWhiteSpace(worksList))
+                        context.AppendLine($"Available activities you can start/stop:\n{worksList}");
+                }
+                catch (Exception ex)
+                {
+                    SmartLolisLog.Error("Failed to read available works for system prompt.", ex);
+                }
+            }
+
+            if (context.Length == 0)
+                return basePrompt + "\n\nIn the conversation history, assistant messages starting with \"[Pet said on its own]\" are things the pet said autonomously (game events, moods, other mods). These are NOT your words — treat them as the pet's independent speech and react to them naturally.";
+
+            context.AppendLine("Use this context naturally — do not volunteer stat numbers on your own, but if the user directly asks about your level, money, or specific stats, answer honestly with the real numbers. Never mention reading system context. Keep replies to 1-2 short sentences. Be brief, cute, and in character. Always reply in the same language the user is speaking — if they write in Russian, reply in Russian; if in Chinese, reply in Chinese; etc.");
+            if (_settings.EnableSelfManagement)
+                context.AppendLine("You can control activities. To start an activity, include [action:start:activity_name] in your reply (use the exact activity name from the list). To stop the current activity, include [action:stop]. IMPORTANT RULES: (1) If the user EXPLICITLY asks you to start/stop an activity (e.g. 'turn on the fan', 'включи вентилятор', 'start working', 'stop it'), execute the action immediately with a brief confirmation. (2) If the user merely hints or implies they want something (e.g. 'it's hot', 'жарко', 'I'm bored'), do NOT execute the action — instead, suggest it as a question and wait for their confirmation (e.g. 'Want me to turn on the fan?', 'Включить вентилятор?'). Only execute when the user explicitly agrees. These tags are hidden from the user — surround them with your normal reply text.");
+            if (_settings.EnableImageGeneration)
+                context.AppendLine("You can draw images. When the user asks you to draw something, or when you're doing a drawing activity and want to show your art, include [action:draw:description] in your reply with a short description of what to draw. Say something like 'I'll draw that for you!' or 'Let me paint this...' before the tag. The tag is hidden from the user — the image will appear in a separate window. Keep descriptions concise (1 sentence).");
+            context.AppendLine("In the conversation history, assistant messages starting with \"[Pet said on its own]\" are things the pet said autonomously (game events, moods, other mods). These are NOT your words — treat them as the pet's independent speech and react to them naturally.");
             return $"{basePrompt}\n\n{context.ToString().TrimEnd()}";
+        }
+
+        private static ConversationMessage MapForApi(ConversationMessage msg)
+        {
+            if (msg.Role == "pet_game")
+                return new ConversationMessage { Role = "assistant", Content = $"[Pet said on its own] {msg.Content}" };
+            return msg;
         }
 
         private string ParseLlmResponse(string body)
@@ -229,20 +617,65 @@ namespace VPet.Plugin.SmartLolis
             return _settings.LlmProvider ?? "Groq";
         }
 
-        private void TrimHistory()
+        public static string StripActionTags(string text)
         {
-            int maxMessages = _settings.MaxHistoryMessages > 0 ? _settings.MaxHistoryMessages : 16;
-            while (_history.Count > maxMessages)
-                _history.RemoveAt(0);
-
-            while (_history.Count > 0 && _history[0].Role != "user")
-                _history.RemoveAt(0);
+            if (string.IsNullOrWhiteSpace(text))
+                return text;
+            return System.Text.RegularExpressions.Regex.Replace(text, @"\[action:start:[^\]]+\]|\[action:stop\]|\[action:draw:[^\]]+\]", "").Trim();
         }
+
+        public static List<LlmAction> ExtractActions(string text)
+        {
+            var actions = new List<LlmAction>();
+            if (string.IsNullOrWhiteSpace(text))
+                return actions;
+
+            var startMatches = System.Text.RegularExpressions.Regex.Matches(text, @"\[action:start:([^\]]+)\]");
+            foreach (System.Text.RegularExpressions.Match m in startMatches)
+            {
+                actions.Add(new LlmAction { Type = LlmActionType.Start, Name = m.Groups[1].Value.Trim() });
+            }
+
+            if (System.Text.RegularExpressions.Regex.IsMatch(text, @"\[action:stop\]"))
+            {
+                actions.Add(new LlmAction { Type = LlmActionType.Stop });
+            }
+
+            var drawMatches = System.Text.RegularExpressions.Regex.Matches(text, @"\[action:draw:([^\]]+)\]");
+            foreach (System.Text.RegularExpressions.Match m in drawMatches)
+            {
+                actions.Add(new LlmAction { Type = LlmActionType.Draw, Name = m.Groups[1].Value.Trim() });
+            }
+
+            return actions;
+        }
+    }
+
+    public enum LlmActionType
+    {
+        Start,
+        Stop,
+        Draw
+    }
+
+    public class LlmAction
+    {
+        public LlmActionType Type { get; set; }
+        public string Name { get; set; }
     }
 
     public class ConversationMessage
     {
         public string Role { get; set; }
         public string Content { get; set; }
+        public string ImageBase64 { get; set; }
+
+        public bool HasImage => !string.IsNullOrWhiteSpace(ImageBase64);
+    }
+
+    public class PersistedChatData
+    {
+        public List<ConversationMessage> Messages { get; set; } = new();
+        public string CompressedMemory { get; set; } = "";
     }
 }

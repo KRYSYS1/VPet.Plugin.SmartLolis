@@ -1,0 +1,26 @@
+<Window x:Class="VPet.Plugin.SmartLolis.SmartLolisScreenshotOverlay"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        WindowState="Maximized"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Background="Transparent"
+        Cursor="Cross"
+        MouseDown="OnMouseDown"
+        MouseMove="OnMouseMove"
+        MouseUp="OnMouseUp"
+        KeyDown="OnKeyDown">
+    <Canvas x:Name="overlayCanvas">
+        <Rectangle x:Name="dimOverlay" Fill="#80000000"/>
+        <Rectangle x:Name="selectionRect" Stroke="#52B6E8" StrokeThickness="2" Fill="Transparent" Visibility="Collapsed"/>
+        <TextBlock x:Name="instructionText"
+                   FontFamily="Bahnschrift"
+                   FontSize="18"
+                   Foreground="#FFFFFF"
+                   Opacity="0.8"
+                   Visibility="Visible"/>
+    </Canvas>
+</Window>

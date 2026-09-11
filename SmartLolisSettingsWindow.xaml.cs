@@ -1,11 +1,18 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Shapes;
 using System.Threading.Tasks;
 using System.Windows.Media;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Windows.Input;
 
 namespace VPet.Plugin.SmartLolis
 {
@@ -15,20 +22,79 @@ namespace VPet.Plugin.SmartLolis
         private string _currentUiLanguage = "ru";
         private string _currentLlmProvider = "Groq";
         private string _currentTtsProvider = "ElevenLabs";
+        private string _currentImageGenProvider = "LLM";
 
         private readonly List<Button> _llmProviderButtons = new();
         private readonly List<Button> _ttsProviderButtons = new();
+        private readonly List<Button> _imageGenProviderButtons = new();
+
+        private static readonly Dictionary<string, string[]> ImageGenProviderModels = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["LLM"] = Array.Empty<string>(),
+            ["OpenAI"] = new[] { "dall-e-3", "dall-e-2" },
+            ["Together AI"] = new[] { "black-forest-labs/FLUX.1-schnell", "black-forest-labs/FLUX.1-dev", "stabilityai/stable-diffusion-xl-base-1.0" },
+            ["HuggingFace"] = new[] { "black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-3.5-large", "stabilityai/stable-diffusion-xl-base-1.0" },
+            ["Stability AI"] = new[] { "sd3.5-large", "sd3.5-medium", "sd3-large", "sdxl", "flux-1-schnell" },
+            ["Eden AI"] = new[] { "openai/dall-e-3", "stabilityai/stable-diffusion-xl-base-1.0", "black-forest-labs/flux-1-schnell" },
+            ["Replicate"] = new[] { "black-forest-labs/flux-1-schnell", "stability-ai/sdxl" },
+            ["Cloudflare"] = new[] { "@cf/black-forest-labs/flux-1-schnell", "@cf/stabilityai/stable-diffusion-xl-base-1.0" },
+            ["Pollinations"] = new[] { "flux", "turbo" },
+            ["Custom"] = Array.Empty<string>(),
+        };
+
+        private static readonly Dictionary<string, string> ImageGenProviderUrls = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["OpenAI"] = "https://api.openai.com/v1/images/generations",
+            ["Together AI"] = "https://api.together.xyz/v1/images/generations",
+            ["HuggingFace"] = "https://api-inference.huggingface.co/models/",
+            ["Stability AI"] = "https://api.stability.ai/v2beta/stable-image/generate/core",
+            ["Eden AI"] = "https://api.edenai.run/v1/image/generation",
+            ["Replicate"] = "https://api.replicate.com/v1/predictions",
+            ["Cloudflare"] = "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/run/",
+            ["Pollinations"] = "https://image.pollinations.ai/prompt/",
+            ["Custom"] = "",
+        };
+
+        private static readonly Dictionary<string, string> ImageGenProviderKeyUrls = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["OpenAI"] = "https://platform.openai.com/api-keys",
+            ["Together AI"] = "https://api.together.xyz/settings/api-keys",
+            ["HuggingFace"] = "https://huggingface.co/settings/tokens",
+            ["Stability AI"] = "https://platform.stability.ai/account/keys",
+            ["Eden AI"] = "https://app.edenai.run/admin/account/settings",
+            ["Replicate"] = "https://replicate.com/account/api-tokens",
+            ["Cloudflare"] = "https://dash.cloudflare.com/profile/api-tokens",
+            ["Pollinations"] = "",
+            ["Custom"] = "",
+        };
+
+        private static readonly Dictionary<string, string> ImageGenProviderModelsUrls = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["OpenAI"] = "https://platform.openai.com/docs/models",
+            ["Together AI"] = "https://docs.together.ai/docs/image-models",
+            ["HuggingFace"] = "https://huggingface.co/models?pipeline_tag=text-to-image",
+            ["Stability AI"] = "https://platform.stability.ai/docs/api-reference#tag/v2beta-Stable-Image",
+            ["Eden AI"] = "https://docs.edenai.co/reference/image-generation",
+            ["Replicate"] = "https://replicate.com/collections/image-generation",
+            ["Cloudflare"] = "https://developers.cloudflare.com/workers-ai/models/",
+            ["Pollinations"] = "https://pollinations.ai/models",
+            ["Custom"] = "",
+        };
 
         private static readonly Dictionary<string, string> TtsKeyUrls = new(StringComparer.OrdinalIgnoreCase)
         {
             ["ElevenLabs"] = "https://elevenlabs.io/app/settings/api-keys",
             ["Google"] = "https://console.cloud.google.com/apis/credentials",
             ["Polly"] = "https://aws.amazon.com/polly/",
+            ["Fish Audio"] = "https://fish.audio/app/api-keys/",
+            ["OpenAI"] = "https://platform.openai.com/api-keys",
         };
 
         private static readonly Dictionary<string, string> TtsVoiceUrls = new(StringComparer.OrdinalIgnoreCase)
         {
             ["ElevenLabs"] = "https://elevenlabs.io/app/voice-lab",
+            ["Fish Audio"] = "https://fish.audio/discovery",
+            ["OpenAI"] = "https://platform.openai.com/docs/guides/text-to-speech/voices",
         };
 
         private static readonly Dictionary<string, string> ProviderKeyUrls = new(StringComparer.OrdinalIgnoreCase)
@@ -47,6 +113,22 @@ namespace VPet.Plugin.SmartLolis
             ["Custom"] = "",
         };
 
+        private static readonly Dictionary<string, string> ProviderModelsUrls = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Ollama"] = "https://ollama.com/library",
+            ["OpenAI"] = "https://platform.openai.com/docs/models",
+            ["Groq"] = "https://console.groq.com/docs/models",
+            ["NVIDIA"] = "https://build.nvidia.com/explore/discover",
+            ["Google"] = "https://ai.google.dev/gemini-api/docs/models",
+            ["GitHub"] = "https://github.com/marketplace/models",
+            ["Cohere"] = "https://docs.cohere.com/docs/models",
+            ["Cerebras"] = "https://inference.cerebras.ai/",
+            ["Mistral"] = "https://docs.mistral.ai/getting-started/models/models_overview",
+            ["OpenRouter"] = "https://openrouter.ai/models",
+            ["LM Studio"] = "",
+            ["Custom"] = "",
+        };
+
         private static readonly Dictionary<string, string[]> ProviderModelPresets = new(StringComparer.OrdinalIgnoreCase)
         {
             ["Ollama"] = new[] { "llama3.1:8b", "llama3.1:70b", "gemma2:9b", "mistral:7b" },
@@ -57,11 +139,14 @@ namespace VPet.Plugin.SmartLolis
             ["GitHub"] = new[] { "gpt-4o-mini", "Phi-3-medium-128k-instruct" },
             ["Cohere"] = new[] { "command-r", "command-r-plus" },
             ["Cerebras"] = new[] { "llama-3.3-70b", "llama-3.1-8b" },
-            ["Mistral"] = new[] { "mistral-large-latest", "mistral-small-latest", "codestral-latest" },
-            ["OpenRouter"] = new[] { "openrouter/free", "meta-llama/llama-3.3-8b-instruct:free", "microsoft/mai-ds-r1:free" },
+            ["Mistral"] = new[] { "pixtral-12b-2409", "mistral-large-latest", "mistral-small-latest", "codestral-latest" },
+            ["OpenRouter"] = new[] { "openrouter/free", "meta-llama/llama-3.3-8b-instruct:free", "google/gemma-4-31b-it:free" },
             ["LM Studio"] = Array.Empty<string>(),
             ["Custom"] = Array.Empty<string>(),
         };
+
+        private SmartLolisSettings _snapshot;
+        private readonly Dictionary<string, bool> _passwordVisible = new();
 
         public SmartLolisSettingsWindow(SmartLolisPlugin plugin)
         {
@@ -70,6 +155,8 @@ namespace VPet.Plugin.SmartLolis
             InitProviderButtons();
             LoadLocalWindowsVoices();
             LoadSettings();
+            TakeSnapshot();
+            WireChangeTracking();
         }
 
         private void InitProviderButtons()
@@ -91,6 +178,20 @@ namespace VPet.Plugin.SmartLolis
             _ttsProviderButtons.Add(btnTtsGoogle);
             _ttsProviderButtons.Add(btnTtsLocalWindows);
             _ttsProviderButtons.Add(btnTtsPolly);
+            _ttsProviderButtons.Add(btnTtsFishAudio);
+            _ttsProviderButtons.Add(btnTtsOpenAI);
+            _ttsProviderButtons.Add(btnTtsCustom);
+
+            _imageGenProviderButtons.Add(btnImgProvLLM);
+            _imageGenProviderButtons.Add(btnImgProvOpenAI);
+            _imageGenProviderButtons.Add(btnImgProvTogether);
+            _imageGenProviderButtons.Add(btnImgProvHuggingFace);
+            _imageGenProviderButtons.Add(btnImgProvStability);
+            _imageGenProviderButtons.Add(btnImgProvEdenAI);
+            _imageGenProviderButtons.Add(btnImgProvReplicate);
+            _imageGenProviderButtons.Add(btnImgProvCloudflare);
+            _imageGenProviderButtons.Add(btnImgProvPollinations);
+            _imageGenProviderButtons.Add(btnImgProvCustom);
         }
 
         private void LoadSettings()
@@ -100,35 +201,81 @@ namespace VPet.Plugin.SmartLolis
             SelectLlmProvider(string.IsNullOrWhiteSpace(s.LlmProvider) ? "Groq" : s.LlmProvider);
             SelectTtsProvider(string.IsNullOrWhiteSpace(s.TtsProvider) ? "ElevenLabs" : s.TtsProvider);
             txtElevenLabsApiKey.Password = s.ElevenLabsApiKey ?? string.Empty;
+            txtElevenLabsApiKeyVisible.Text = s.ElevenLabsApiKey ?? string.Empty;
             cmbElevenLabsVoiceId.Text = s.ElevenLabsVoiceId ?? string.Empty;
             txtGoogleApiKey.Password = s.GoogleApiKey ?? string.Empty;
+            txtGoogleApiKeyVisible.Text = s.GoogleApiKey ?? string.Empty;
             cmbGoogleVoiceName.Text = string.IsNullOrWhiteSpace(s.GoogleVoiceName) ? "ru-RU-Standard-A" : s.GoogleVoiceName;
             cmbLocalWindowsVoiceName.Text = s.LocalWindowsVoiceName ?? string.Empty;
             txtPollyAccessKey.Text = s.PollyAccessKey ?? string.Empty;
             txtPollySecretKey.Password = s.PollySecretKey ?? string.Empty;
+            txtPollySecretKeyVisible.Text = s.PollySecretKey ?? string.Empty;
             cmbPollyRegion.Text = string.IsNullOrWhiteSpace(s.PollyRegion) ? "us-east-1" : s.PollyRegion;
             cmbPollyVoiceId.Text = string.IsNullOrWhiteSpace(s.PollyVoiceId) ? "Tatyana" : s.PollyVoiceId;
+            txtFishAudioApiKey.Password = s.FishAudioApiKey ?? string.Empty;
+            txtFishAudioApiKeyVisible.Text = s.FishAudioApiKey ?? string.Empty;
+            cmbFishAudioModel.Text = s.FishAudioModel ?? string.Empty;
+            cmbFishAudioVoiceId.Text = s.FishAudioVoiceId ?? string.Empty;
+            txtOpenAiTtsApiKey.Password = s.OpenAiTtsApiKey ?? string.Empty;
+            txtOpenAiTtsApiKeyVisible.Text = s.OpenAiTtsApiKey ?? string.Empty;
+            cmbOpenAiTtsModel.Text = string.IsNullOrWhiteSpace(s.OpenAiTtsModel) ? "tts-1" : s.OpenAiTtsModel;
+            cmbOpenAiTtsVoice.Text = string.IsNullOrWhiteSpace(s.OpenAiTtsVoice) ? "alloy" : s.OpenAiTtsVoice;
+            txtCustomTtsApiUrl.Text = s.CustomTtsApiUrl ?? string.Empty;
+            txtCustomTtsApiKey.Password = s.CustomTtsApiKey ?? string.Empty;
+            txtCustomTtsApiKeyVisible.Text = s.CustomTtsApiKey ?? string.Empty;
+            txtCustomTtsModel.Text = s.CustomTtsModel ?? string.Empty;
+            txtCustomTtsVoiceId.Text = s.CustomTtsVoiceId ?? string.Empty;
             SelectUiLanguage(string.IsNullOrWhiteSpace(s.UiLanguage) ? "ru" : s.UiLanguage);
             txtMaxTokens.Text = (s.MaxTokens > 0 ? s.MaxTokens : 512).ToString();
-            txtMaxHistory.Text = (s.MaxHistoryMessages > 0 ? s.MaxHistoryMessages : 16).ToString();
+            txtMaxHistory.Text = (s.MaxHistoryMessages > 0 ? s.MaxHistoryMessages : 20).ToString();
             chkLlm.IsChecked = s.EnableLlm;
             chkStreaming.IsChecked = s.EnableStreaming;
             chkTts.IsChecked = s.EnableTts;
             chkCommandMode.IsChecked = s.EnableCommandMode;
+            chkVision.IsChecked = s.EnableVision;
+            chkSelfManagement.IsChecked = s.EnableSelfManagement;
+            chkImageGen.IsChecked = s.EnableImageGeneration;
+            SelectImageGenProvider(string.IsNullOrWhiteSpace(s.ImageGenProvider) ? "LLM" : s.ImageGenProvider);
+            txtImageGenApiUrl.Text = s.ImageGenApiUrl ?? "";
+            LoadImageGenApiKey(_currentImageGenProvider);
+            cmbImageGenModel.Text = s.ImageGenModel ?? "dall-e-3";
+            txtImageGenModelCustom.Text = s.ImageGenModel ?? "dall-e-3";
+            cmbImageGenSize.Text = s.ImageGenSize ?? "1024x1024";
+            txtImageGenStyle.Text = s.ImageGenStylePrompt ?? "";
             chkVoiceInputButton.IsChecked = s.EnableVoiceInputButton;
+            chkAutoMemoryCompression.IsChecked = s.EnableAutoMemoryCompression;
+            txtCompressionThreshold.Text = (s.MemoryCompressionThreshold > 0 ? s.MemoryCompressionThreshold : 20).ToString();
+            chkInitiative.IsChecked = s.EnableInitiative;
+            txtInitiativeInterval.Text = (s.InitiativeIntervalMinutes > 0 ? s.InitiativeIntervalMinutes : 30).ToString();
+            sldTtsVolume.Value = s.TtsVolume;
+            txtTtsVolumeValue.Text = s.TtsVolume.ToString();
+            UpdateMemoryCompressionVisibility();
+            UpdateInitiativeVisibility();
             txtSystemPrompt.Text = s.SystemPrompt ?? string.Empty;
+            icoLlmApiKey.Data = EyeClosedGeo;
+            icoElevenLabsApiKey.Data = EyeClosedGeo;
+            icoGoogleApiKey.Data = EyeClosedGeo;
+            icoPollySecretKey.Data = EyeClosedGeo;
+            icoFishAudioApiKey.Data = EyeClosedGeo;
+            icoOpenAiTtsApiKey.Data = EyeClosedGeo;
+            icoCustomTtsApiKey.Data = EyeClosedGeo;
+            icoImageGenApiKey.Data = EyeClosedGeo;
+            icoLlmApiUrlLock.Data = LockClosedGeo;
+            icoImageGenApiUrlLock.Data = LockClosedGeo;
         }
 
         private void SnapshotCurrentLlmConfig()
         {
             var s = _plugin.PluginSettings;
             s.EnsureDefaults();
-            if (s.LlmProviderConfigs.TryGetValue(_currentLlmProvider, out var config))
+            if (!s.LlmProviderConfigs.TryGetValue(_currentLlmProvider, out var config))
             {
-                config.ApiUrl = txtLlmApiUrl.Text ?? "";
-                config.ApiKey = txtLlmApiKey.Password ?? "";
-                config.Model = cmbLlmModel.Text ?? "";
+                config = new LlmProviderConfig();
+                s.LlmProviderConfigs[_currentLlmProvider] = config;
             }
+            config.ApiUrl = txtLlmApiUrl.Text ?? "";
+            config.ApiKey = GetLlmPasswordText();
+            config.Model = GetLlmModelText() ?? "";
         }
 
         private void LoadLlmProviderConfig(string provider)
@@ -136,17 +283,25 @@ namespace VPet.Plugin.SmartLolis
             var s = _plugin.PluginSettings;
             s.EnsureDefaults();
             if (!s.LlmProviderConfigs.TryGetValue(provider, out var config))
-                config = s.LlmProviderConfigs["Groq"];
+            {
+                config = new LlmProviderConfig();
+                s.LlmProviderConfigs[provider] = config;
+            }
 
             txtLlmApiUrl.Text = config.ApiUrl ?? "";
             txtLlmApiKey.Password = config.ApiKey ?? "";
-            cmbLlmModel.Text = config.Model ?? "";
+            txtLlmApiKeyVisible.Text = config.ApiKey ?? "";
 
             bool isCustom = string.Equals(provider, "Custom", StringComparison.OrdinalIgnoreCase);
             bool isLocal = string.Equals(provider, "Ollama", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(provider, "LM Studio", StringComparison.OrdinalIgnoreCase);
-            txtLlmApiUrl.IsReadOnly = !(isCustom || isLocal);
-            txtLlmApiUrl.Opacity = txtLlmApiUrl.IsReadOnly ? 0.6 : 1.0;
+            bool urlLocked = !(isCustom || isLocal);
+            if (!_urlLockState.ContainsKey("LlmApiUrl"))
+                _urlLockState["LlmApiUrl"] = false;
+            bool urlEditable = isCustom || isLocal || _urlLockState.GetValueOrDefault("LlmApiUrl", false);
+            txtLlmApiUrl.IsReadOnly = !urlEditable;
+            txtLlmApiUrl.Opacity = urlEditable ? 1.0 : 0.6;
+            icoLlmApiUrlLock.Data = _urlLockState.GetValueOrDefault("LlmApiUrl", false) ? LockOpenGeo : LockClosedGeo;
 
             if (ProviderKeyUrls.TryGetValue(provider, out var keyUrl) && !string.IsNullOrEmpty(keyUrl))
             {
@@ -158,13 +313,28 @@ namespace VPet.Plugin.SmartLolis
                 btnGetApiKey.Visibility = Visibility.Collapsed;
             }
 
+            if (ProviderModelsUrls.TryGetValue(provider, out var modelsUrl) && !string.IsNullOrEmpty(modelsUrl))
+            {
+                btnModelsList.Visibility = Visibility.Visible;
+                btnModelsList.Tag = modelsUrl;
+            }
+            else
+            {
+                btnModelsList.Visibility = Visibility.Collapsed;
+            }
+
             cmbLlmModel.Items.Clear();
-            if (ProviderModelPresets.TryGetValue(provider, out var presets))
+            bool hasLlmModelPresets = ProviderModelPresets.TryGetValue(provider, out var presets) && presets.Length > 0;
+            if (hasLlmModelPresets)
             {
                 foreach (var p in presets)
                     cmbLlmModel.Items.Add(new ComboBoxItem { Content = p });
             }
             cmbLlmModel.IsEditable = true;
+            cmbLlmModel.Visibility = hasLlmModelPresets ? Visibility.Visible : Visibility.Collapsed;
+            txtLlmModelCustom.Visibility = hasLlmModelPresets ? Visibility.Collapsed : Visibility.Visible;
+            cmbLlmModel.Text = config.Model ?? "";
+            txtLlmModelCustom.Text = config.Model ?? "";
         }
 
         private void BtnSave_Click(object sender, RoutedEventArgs e)
@@ -173,21 +343,52 @@ namespace VPet.Plugin.SmartLolis
             SnapshotCurrentLlmConfig();
             s.LlmProvider = GetSelectedLlmProvider();
             s.TtsProvider = GetSelectedTtsProvider();
-            s.ElevenLabsApiKey = txtElevenLabsApiKey.Password;
+            s.ElevenLabsApiKey = GetElevenLabsPasswordText();
             s.ElevenLabsVoiceId = cmbElevenLabsVoiceId.Text;
-            s.GoogleApiKey = txtGoogleApiKey.Password;
+            s.GoogleApiKey = GetGooglePasswordText();
             s.GoogleVoiceName = cmbGoogleVoiceName.Text;
             s.LocalWindowsVoiceName = cmbLocalWindowsVoiceName.Text;
             s.PollyAccessKey = txtPollyAccessKey.Text;
-            s.PollySecretKey = txtPollySecretKey.Password;
+            s.PollySecretKey = GetPollySecretPasswordText();
             s.PollyRegion = cmbPollyRegion.Text;
             s.PollyVoiceId = cmbPollyVoiceId.Text;
+            s.FishAudioApiKey = GetFishAudioPasswordText();
+            s.FishAudioModel = cmbFishAudioModel.Text;
+            s.FishAudioVoiceId = cmbFishAudioVoiceId.Text;
+            s.OpenAiTtsApiKey = GetOpenAiTtsPasswordText();
+            s.OpenAiTtsModel = cmbOpenAiTtsModel.Text;
+            s.OpenAiTtsVoice = cmbOpenAiTtsVoice.Text;
+            s.CustomTtsApiUrl = txtCustomTtsApiUrl.Text;
+            s.CustomTtsApiKey = GetCustomTtsPasswordText();
+            s.CustomTtsModel = txtCustomTtsModel.Text;
+            s.CustomTtsVoiceId = txtCustomTtsVoiceId.Text;
             s.UiLanguage = GetSelectedUiLanguage();
             s.EnableLlm = chkLlm.IsChecked ?? true;
             s.EnableStreaming = chkStreaming.IsChecked ?? true;
             s.EnableTts = chkTts.IsChecked ?? true;
             s.EnableCommandMode = chkCommandMode.IsChecked ?? true;
+            s.EnableVision = chkVision.IsChecked ?? true;
+            s.EnableSelfManagement = chkSelfManagement.IsChecked ?? false;
+            s.EnableImageGeneration = chkImageGen.IsChecked ?? false;
+            s.ImageGenProvider = _currentImageGenProvider;
+            s.ImageGenApiUrl = txtImageGenApiUrl.Text;
+            s.SetImageGenApiKey(GetImageGenPasswordText());
+            s.ImageGenModel = GetImageGenModelText();
+            s.ImageGenSize = cmbImageGenSize.Text;
+            s.ImageGenStylePrompt = txtImageGenStyle.Text;
             s.EnableVoiceInputButton = chkVoiceInputButton.IsChecked ?? true;
+            s.EnableAutoMemoryCompression = chkAutoMemoryCompression.IsChecked ?? false;
+
+            if (int.TryParse(txtCompressionThreshold.Text, out int threshold) && threshold > 0)
+                s.MemoryCompressionThreshold = threshold;
+
+            s.EnableInitiative = chkInitiative.IsChecked ?? false;
+
+            if (int.TryParse(txtInitiativeInterval.Text, out int initInterval) && initInterval > 0)
+                s.InitiativeIntervalMinutes = initInterval;
+
+            s.TtsVolume = (int)sldTtsVolume.Value;
+
             s.SystemPrompt = txtSystemPrompt.Text;
 
             if (int.TryParse(txtMaxTokens.Text, out int maxTokens) && maxTokens > 0)
@@ -198,6 +399,8 @@ namespace VPet.Plugin.SmartLolis
 
             _plugin.Save();
             _plugin.TalkBoxInstance?.RefreshUiFromSettings();
+            TakeSnapshot();
+            CheckDirty();
             ShowStatus("Settings saved.", StatusKind.Info);
         }
 
@@ -206,20 +409,78 @@ namespace VPet.Plugin.SmartLolis
             Close();
         }
 
-        private void BtnClearHistory_Click(object sender, RoutedEventArgs e)
+        private void BtnReset_Click(object sender, RoutedEventArgs e)
         {
+            string msg = _currentUiLanguage switch
+            {
+                "zh" => "确定要将所有设置恢复为默认值吗？聊天记录也会被清空。此操作不可撤销。",
+                "ru" => "Сбросить все настройки до значений по умолчанию? История чата тоже будет очищена. Это действие нельзя отменить.",
+                _ => "Reset all settings to defaults? Chat history will also be cleared. This cannot be undone."
+            };
+            string title = _currentUiLanguage switch
+            {
+                "zh" => "重置设置",
+                "ru" => "Сброс настроек",
+                _ => "Reset Settings"
+            };
+            string yes = _currentUiLanguage switch
+            {
+                "zh" => "重置",
+                "ru" => "Сбросить",
+                _ => "Reset"
+            };
+            string no = _currentUiLanguage switch
+            {
+                "zh" => "取消",
+                "ru" => "Отмена",
+                _ => "Cancel"
+            };
+
+            var dialog = new SmartLolisConfirmDialog(this, title, msg, yes, no);
+            dialog.ShowDialog();
+            if (!dialog.Confirmed)
+                return;
+
             _plugin.LlmService?.ClearHistory();
-            ShowStatus("Chat history cleared.", StatusKind.Error);
+            _plugin.ResetSettings();
+            LoadSettings();
+            TakeSnapshot();
+            CheckDirty();
+            ShowStatus(_currentUiLanguage switch
+            {
+                "zh" => "设置已重置为默认值。",
+                "ru" => "Настройки сброшены до значений по умолчанию.",
+                _ => "Settings reset to defaults."
+            }, StatusKind.Warning);
         }
 
         private void BtnOpenConsole_Click(object sender, RoutedEventArgs e)
         {
-            new SmartLolisLogWindow().Show();
+            _plugin.ShowLogWindow();
+        }
+
+        private void BtnChatHistory_Click(object sender, RoutedEventArgs e)
+        {
+            _plugin.ShowChatHistoryWindow(GetSelectedUiLanguage());
+        }
+
+        private void UpdateMemoryCompressionVisibility()
+        {
+            panelMemoryCompression.Visibility = (chkAutoMemoryCompression.IsChecked ?? false)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        private void UpdateInitiativeVisibility()
+        {
+            panelInitiative.Visibility = (chkInitiative.IsChecked ?? false)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         private void BtnCommandInfo_Click(object sender, RoutedEventArgs e)
         {
-            new SmartLolisCommandInfoWindow(GetSelectedUiLanguage()).Show();
+            _plugin.ShowCommandInfoWindow(GetSelectedUiLanguage());
         }
 
         private void ApplyFormToSettings()
@@ -228,21 +489,52 @@ namespace VPet.Plugin.SmartLolis
             SnapshotCurrentLlmConfig();
             s.LlmProvider = GetSelectedLlmProvider();
             s.TtsProvider = GetSelectedTtsProvider();
-            s.ElevenLabsApiKey = txtElevenLabsApiKey.Password;
+            s.ElevenLabsApiKey = GetElevenLabsPasswordText();
             s.ElevenLabsVoiceId = cmbElevenLabsVoiceId.Text;
-            s.GoogleApiKey = txtGoogleApiKey.Password;
+            s.GoogleApiKey = GetGooglePasswordText();
             s.GoogleVoiceName = cmbGoogleVoiceName.Text;
             s.LocalWindowsVoiceName = cmbLocalWindowsVoiceName.Text;
             s.PollyAccessKey = txtPollyAccessKey.Text;
-            s.PollySecretKey = txtPollySecretKey.Password;
+            s.PollySecretKey = GetPollySecretPasswordText();
             s.PollyRegion = cmbPollyRegion.Text;
             s.PollyVoiceId = cmbPollyVoiceId.Text;
+            s.FishAudioApiKey = GetFishAudioPasswordText();
+            s.FishAudioModel = cmbFishAudioModel.Text;
+            s.FishAudioVoiceId = cmbFishAudioVoiceId.Text;
+            s.OpenAiTtsApiKey = GetOpenAiTtsPasswordText();
+            s.OpenAiTtsModel = cmbOpenAiTtsModel.Text;
+            s.OpenAiTtsVoice = cmbOpenAiTtsVoice.Text;
+            s.CustomTtsApiUrl = txtCustomTtsApiUrl.Text;
+            s.CustomTtsApiKey = GetCustomTtsPasswordText();
+            s.CustomTtsModel = txtCustomTtsModel.Text;
+            s.CustomTtsVoiceId = txtCustomTtsVoiceId.Text;
             s.UiLanguage = GetSelectedUiLanguage();
             s.EnableLlm = chkLlm.IsChecked ?? true;
             s.EnableStreaming = chkStreaming.IsChecked ?? true;
             s.EnableTts = chkTts.IsChecked ?? true;
             s.EnableCommandMode = chkCommandMode.IsChecked ?? true;
+            s.EnableVision = chkVision.IsChecked ?? true;
+            s.EnableSelfManagement = chkSelfManagement.IsChecked ?? false;
+            s.EnableImageGeneration = chkImageGen.IsChecked ?? false;
+            s.ImageGenProvider = _currentImageGenProvider;
+            s.ImageGenApiUrl = txtImageGenApiUrl.Text;
+            s.SetImageGenApiKey(GetImageGenPasswordText());
+            s.ImageGenModel = GetImageGenModelText();
+            s.ImageGenSize = cmbImageGenSize.Text;
+            s.ImageGenStylePrompt = txtImageGenStyle.Text;
             s.EnableVoiceInputButton = chkVoiceInputButton.IsChecked ?? true;
+            s.EnableAutoMemoryCompression = chkAutoMemoryCompression.IsChecked ?? false;
+
+            if (int.TryParse(txtCompressionThreshold.Text, out int threshold) && threshold > 0)
+                s.MemoryCompressionThreshold = threshold;
+
+            s.EnableInitiative = chkInitiative.IsChecked ?? false;
+
+            if (int.TryParse(txtInitiativeInterval.Text, out int initInterval) && initInterval > 0)
+                s.InitiativeIntervalMinutes = initInterval;
+
+            s.TtsVolume = (int)sldTtsVolume.Value;
+
             s.SystemPrompt = txtSystemPrompt.Text;
 
             if (int.TryParse(txtMaxTokens.Text, out int maxTokens) && maxTokens > 0)
@@ -309,6 +601,7 @@ namespace VPet.Plugin.SmartLolis
                 _currentLlmProvider = provider;
                 _plugin.PluginSettings.LlmProvider = provider;
                 SelectLlmProvider(provider);
+                CheckDirty();
             }
         }
 
@@ -325,6 +618,222 @@ namespace VPet.Plugin.SmartLolis
                     SmartLolisLog.Error("Failed to open API key URL.", ex);
                 }
             }
+        }
+
+        private void BtnModelsList_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string url && !string.IsNullOrEmpty(url))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    SmartLolisLog.Error("Failed to open models list URL.", ex);
+                }
+            }
+        }
+
+        private static readonly HttpClient ModelsHttpClient = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+        private async void BtnFetchModels_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyFormToSettings();
+            var config = _plugin.PluginSettings.GetActiveLlmConfig();
+
+            try
+            {
+                btnFetchModels.IsEnabled = false;
+                List<string> models = await FetchModelsFromProviderAsync(config.ApiUrl, config.ApiKey);
+
+                string currentModel = GetLlmModelText();
+                cmbLlmModel.Items.Clear();
+                foreach (string model in models)
+                    cmbLlmModel.Items.Add(new ComboBoxItem { Content = model });
+                cmbLlmModel.Visibility = Visibility.Visible;
+                txtLlmModelCustom.Visibility = Visibility.Collapsed;
+                cmbLlmModel.Text = currentModel;
+                cmbLlmModel.IsDropDownOpen = true;
+                CheckDirty();
+                ShowStatus($"Loaded {models.Count} models from the endpoint.", StatusKind.Success);
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("Failed to load models from provider endpoint.", ex);
+                ShowStatus(ex.Message, StatusKind.Error);
+            }
+            finally
+            {
+                btnFetchModels.IsEnabled = true;
+            }
+        }
+
+        private static async Task<List<string>> FetchModelsFromProviderAsync(string apiUrl, string apiKey)
+        {
+            if (string.IsNullOrWhiteSpace(apiUrl))
+                throw new InvalidOperationException("API URL is empty. Select or configure a provider first.");
+
+            string baseUrl = apiUrl.Trim();
+            if (baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+                baseUrl = baseUrl.Substring(0, baseUrl.Length - "/chat/completions".Length);
+            string modelsUrl = baseUrl.EndsWith("/") ? baseUrl + "models" : baseUrl + "/models";
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, modelsUrl);
+            if (!string.IsNullOrWhiteSpace(apiKey))
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+
+            using var response = await ModelsHttpClient.SendAsync(request);
+            string body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                string errorBody = body.Length > 300 ? body.Substring(0, 300) + "…" : body;
+                throw new InvalidOperationException($"Models endpoint returned {(int)response.StatusCode} {response.ReasonPhrase}.{Environment.NewLine}{errorBody}");
+            }
+
+            List<string> models = ParseModelIds(body);
+            if (models.Count == 0)
+                throw new InvalidOperationException("The models endpoint returned no models.");
+            return models;
+        }
+
+        private static List<string> ParseModelIds(string json)
+        {            var result = new List<string>();
+            JToken token;
+            try
+            {
+                token = JToken.Parse(json);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException("Models endpoint returned a non-JSON response.", ex);
+            }
+
+            JArray items = token as JArray
+                ?? token["data"] as JArray
+                ?? token["items"] as JArray
+                ?? token["models"] as JArray
+                ?? token["voices"] as JArray;
+            if (items == null)
+                return result;
+
+            foreach (var item in items)
+            {
+                string id = item.Type == JTokenType.String
+                    ? (string)item
+                    : (string)(item["_id"] ?? item["voice_id"] ?? item["id"] ?? item["name"]);
+                if (!string.IsNullOrWhiteSpace(id))
+                    result.Add(id.Trim());
+            }
+
+            return result
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(m => m, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private async void BtnFetchFishAudioVoices_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyFormToSettings();
+            string apiKey = _plugin.PluginSettings.FishAudioApiKey?.Trim();
+
+            try
+            {
+                btnFetchFishAudioVoices.IsEnabled = false;
+                if (string.IsNullOrWhiteSpace(apiKey))
+                    throw new InvalidOperationException("Fish Audio API key is empty. Paste your key first.");
+
+                List<string> voices = await FetchFishAudioVoiceIdsAsync(apiKey);
+
+                string currentVoice = cmbFishAudioVoiceId.Text;
+                cmbFishAudioVoiceId.Items.Clear();
+                foreach (string voice in voices)
+                    cmbFishAudioVoiceId.Items.Add(new ComboBoxItem { Content = voice });
+                cmbFishAudioVoiceId.Text = currentVoice;
+                cmbFishAudioVoiceId.IsDropDownOpen = true;
+                CheckDirty();
+                ShowStatus($"Loaded {voices.Count} Fish Audio voices.", StatusKind.Success);
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("Failed to load Fish Audio voices.", ex);
+                ShowStatus(ex.Message, StatusKind.Error);
+            }
+            finally
+            {
+                btnFetchFishAudioVoices.IsEnabled = true;
+            }
+        }
+
+        private static async Task<List<string>> FetchFishAudioVoiceIdsAsync(string apiKey)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.fish.audio/model?page_size=100");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+
+            using var response = await ModelsHttpClient.SendAsync(request);
+            string body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                string errorBody = body.Length > 300 ? body.Substring(0, 300) + "…" : body;
+                throw new InvalidOperationException($"Fish Audio models endpoint returned {(int)response.StatusCode} {response.ReasonPhrase}.{Environment.NewLine}{errorBody}");
+            }
+
+            List<string> voices = ParseModelIds(body);
+            if (voices.Count == 0)
+                throw new InvalidOperationException("Fish Audio returned no voices.");
+            return voices;
+        }
+
+        private async void BtnFetchElevenLabsVoices_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyFormToSettings();
+            string apiKey = _plugin.PluginSettings.ElevenLabsApiKey?.Trim();
+
+            try
+            {
+                btnFetchElevenLabsVoices.IsEnabled = false;
+                if (string.IsNullOrWhiteSpace(apiKey))
+                    throw new InvalidOperationException("ElevenLabs API key is empty. Paste your key first.");
+
+                List<string> voices = await FetchElevenLabsVoiceIdsAsync(apiKey);
+
+                string currentVoice = cmbElevenLabsVoiceId.Text;
+                cmbElevenLabsVoiceId.Items.Clear();
+                foreach (string voice in voices)
+                    cmbElevenLabsVoiceId.Items.Add(new ComboBoxItem { Content = voice });
+                cmbElevenLabsVoiceId.Text = currentVoice;
+                cmbElevenLabsVoiceId.IsDropDownOpen = true;
+                CheckDirty();
+                ShowStatus($"Loaded {voices.Count} ElevenLabs voices.", StatusKind.Success);
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("Failed to load ElevenLabs voices.", ex);
+                ShowStatus(ex.Message, StatusKind.Error);
+            }
+            finally
+            {
+                btnFetchElevenLabsVoices.IsEnabled = true;
+            }
+        }
+
+        private static async Task<List<string>> FetchElevenLabsVoiceIdsAsync(string apiKey)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.elevenlabs.io/v1/voices");
+            request.Headers.Add("xi-api-key", apiKey);
+
+            using var response = await ModelsHttpClient.SendAsync(request);
+            string body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                string errorBody = body.Length > 300 ? body.Substring(0, 300) + "…" : body;
+                throw new InvalidOperationException($"ElevenLabs voices endpoint returned {(int)response.StatusCode} {response.ReasonPhrase}.{Environment.NewLine}{errorBody}");
+            }
+
+            List<string> voices = ParseModelIds(body);
+            if (voices.Count == 0)
+                throw new InvalidOperationException("ElevenLabs returned no voices.");
+            return voices;
         }
 
         private void CmbUiLanguage_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -350,6 +859,9 @@ namespace VPet.Plugin.SmartLolis
             panelLocalWindows.Visibility = provider == "local windows" ? Visibility.Visible : Visibility.Collapsed;
             panelGoogle.Visibility = provider == "google" ? Visibility.Visible : Visibility.Collapsed;
             panelPolly.Visibility = provider == "polly" ? Visibility.Visible : Visibility.Collapsed;
+            panelFishAudio.Visibility = provider == "fish audio" ? Visibility.Visible : Visibility.Collapsed;
+            panelOpenAiTts.Visibility = provider == "openai" ? Visibility.Visible : Visibility.Collapsed;
+            panelCustomTts.Visibility = provider == "custom" ? Visibility.Visible : Visibility.Collapsed;
 
             foreach (var btn in _ttsProviderButtons)
             {
@@ -367,6 +879,15 @@ namespace VPet.Plugin.SmartLolis
                     break;
                 case "polly":
                     txtTtsTestHint.Text = GetLocalizedTtsTestHint("polly");
+                    break;
+                case "fish audio":
+                    txtTtsTestHint.Text = GetLocalizedTtsTestHint("fish_audio");
+                    break;
+                case "openai":
+                    txtTtsTestHint.Text = GetLocalizedTtsTestHint("openai");
+                    break;
+                case "custom":
+                    txtTtsTestHint.Text = GetLocalizedTtsTestHint("custom");
                     break;
                 default:
                     txtTtsTestHint.Text = GetLocalizedTtsTestHint("elevenlabs");
@@ -396,6 +917,21 @@ namespace VPet.Plugin.SmartLolis
                     : isZh
                         ? "使用当前 access key、区域和 voice id 执行 Amazon Polly 测试。"
                         : "Runs a direct Amazon Polly test with the current access key, region, and voice id.",
+                "fish_audio" => isRu
+                    ? "Запускает тест Fish Audio с текущим API key, моделью и voice id."
+                    : isZh
+                        ? "使用当前 API key、模型和 voice id 执行 Fish Audio 测试。"
+                        : "Runs a direct Fish Audio test with the current API key, model, and voice id.",
+                "openai" => isRu
+                    ? "Запускает тест OpenAI TTS с текущим API key, моделью и голосом."
+                    : isZh
+                        ? "使用当前 API key、模型和声音执行 OpenAI TTS 测试。"
+                        : "Runs a direct OpenAI TTS test with the current API key, model, and voice.",
+                "custom" => isRu
+                    ? "Запускает тест вашего TTS-эндпоинта с текущими настройками."
+                    : isZh
+                        ? "使用当前设置直接测试你的 TTS 端点。"
+                        : "Runs a direct test against your own TTS endpoint with the current settings.",
                 _ => isRu
                     ? "Запускает тест ElevenLabs с текущим API key и voice id."
                     : isZh
@@ -435,6 +971,112 @@ namespace VPet.Plugin.SmartLolis
             UpdateTtsProviderUi();
         }
 
+        private void SelectImageGenProvider(string provider)
+        {
+            _currentImageGenProvider = provider ?? "LLM";
+            UpdateImageGenProviderUi();
+            LoadImageGenProviderConfig(_currentImageGenProvider);
+        }
+
+        private void UpdateImageGenProviderUi()
+        {
+            foreach (var btn in _imageGenProviderButtons)
+            {
+                if (btn.Tag is string tag)
+                    btn.Style = tag == _currentImageGenProvider ? (Style)FindResource("ProviderButtonActiveStyle") : (Style)FindResource("ProviderButtonStyle");
+            }
+        }
+
+        private void LoadImageGenProviderConfig(string provider)
+        {
+            bool isLlm = provider == "LLM";
+            panelImageGenConfig.Visibility = isLlm ? Visibility.Collapsed : Visibility.Visible;
+            panelImageGenModel.Visibility = isLlm ? Visibility.Collapsed : Visibility.Visible;
+
+            if (isLlm)
+            {
+                txtImageGenApiUrl.Text = "";
+                txtImageGenApiKey.Password = "";
+                txtImageGenApiKeyVisible.Text = "";
+            }
+            else if (ImageGenProviderUrls.TryGetValue(provider, out var url))
+            {
+                txtImageGenApiUrl.Text = url;
+            }
+
+            bool imgUrlLocked = !isLlm && provider != "Custom";
+            bool imgUrlEditable = isLlm || provider == "Custom" || _urlLockState.GetValueOrDefault("ImageGenApiUrl", false);
+            txtImageGenApiUrl.IsReadOnly = !imgUrlEditable;
+            txtImageGenApiUrl.Opacity = imgUrlEditable ? 1.0 : 0.6;
+            icoImageGenApiUrlLock.Data = _urlLockState.GetValueOrDefault("ImageGenApiUrl", false) ? LockOpenGeo : LockClosedGeo;
+
+            cmbImageGenModel.Items.Clear();
+            string[] imgModels = null;
+            bool hasImgModelPresets = !isLlm && ImageGenProviderModels.TryGetValue(provider, out imgModels) && imgModels.Length > 0;
+            if (hasImgModelPresets)
+            {
+                foreach (var m in imgModels)
+                    cmbImageGenModel.Items.Add(new ComboBoxItem { Content = m });
+                cmbImageGenModel.SelectedIndex = 0;
+            }
+            cmbImageGenModel.Visibility = hasImgModelPresets ? Visibility.Visible : Visibility.Collapsed;
+            txtImageGenModelCustom.Visibility = hasImgModelPresets ? Visibility.Collapsed : Visibility.Visible;
+
+            bool needsApiKey = !isLlm && provider != "Pollinations";
+            panelImageGenApiKey.Visibility = needsApiKey ? Visibility.Visible : Visibility.Collapsed;
+            btnGetImageGenApiKey.Visibility = (needsApiKey && ImageGenProviderKeyUrls.TryGetValue(provider, out var keyUrl) && !string.IsNullOrEmpty(keyUrl)) ? Visibility.Visible : Visibility.Collapsed;
+            btnImageGenModelsList.Visibility = (!isLlm && ImageGenProviderModelsUrls.TryGetValue(provider, out var modelsUrl) && !string.IsNullOrEmpty(modelsUrl)) ? Visibility.Visible : Visibility.Collapsed;
+
+            LoadImageGenApiKey(provider);
+        }
+
+        private void LoadImageGenApiKey(string provider)
+        {
+            _plugin.PluginSettings.ImageGenProvider = provider;
+            string key = _plugin.PluginSettings.GetImageGenApiKey();
+            txtImageGenApiKey.Password = key ?? "";
+            txtImageGenApiKeyVisible.Text = key ?? "";
+        }
+
+        private void BtnImgProv_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string provider)
+            {
+                SelectImageGenProvider(provider);
+                CheckDirty();
+            }
+        }
+
+        private void BtnGetImageGenApiKey_Click(object sender, RoutedEventArgs e)
+        {
+            if (ImageGenProviderKeyUrls.TryGetValue(_currentImageGenProvider, out var url) && !string.IsNullOrEmpty(url))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    SmartLolisLog.Error("Failed to open image gen API key URL.", ex);
+                }
+            }
+        }
+
+        private void BtnImageGenModelsList_Click(object sender, RoutedEventArgs e)
+        {
+            if (ImageGenProviderModelsUrls.TryGetValue(_currentImageGenProvider, out var url) && !string.IsNullOrEmpty(url))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    SmartLolisLog.Error("Failed to open image gen models list URL.", ex);
+                }
+            }
+        }
+
         private void BtnTtsProv_Click(object sender, RoutedEventArgs e)
         {
             if (sender is Button btn && btn.Tag is string provider)
@@ -442,6 +1084,7 @@ namespace VPet.Plugin.SmartLolis
                 _currentTtsProvider = provider;
                 _plugin.PluginSettings.TtsProvider = provider;
                 SelectTtsProvider(provider);
+                CheckDirty();
             }
         }
 
@@ -522,15 +1165,24 @@ namespace VPet.Plugin.SmartLolis
             txtLlmModelLabel.Text = text["llm_model_label"];
             txtLlmModelHint.Text = text["llm_model_hint"];
             btnGetApiKey.Content = text["get_key_button"];
+            btnModelsList.Content = text["models_list_button"];
+            btnImageGenModelsList.Content = text["models_list_button"];
+            btnFetchModels.ToolTip = text["fetch_models_hint"];
+            btnFetchFishAudioVoices.ToolTip = text["fetch_models_hint"];
+            btnFetchElevenLabsVoices.ToolTip = text["fetch_models_hint"];
             btnGetElevenLabsKey.Content = text["get_key_button"];
             btnGetGoogleKey.Content = text["get_key_button"];
             btnGetPollyKey.Content = text["get_key_button"];
+            btnGetFishAudioKey.Content = text["get_key_button"];
+            btnGetOpenAiTtsKey.Content = text["get_key_button"];
             btnGetElevenLabsVoice.Content = text["get_voice_button"];
+            btnGetFishAudioVoice.Content = text["get_voice_button"];
             btnTestLlm.Content = text["test_llm"];
             txtVoiceSectionTitle.Text = text["voice_section_title"];
             txtTtsToggleLabel.Text = text["tts_toggle_label"];
             txtTtsProviderLabel.Text = text["tts_provider_label"];
             txtTtsProviderHint.Text = text["tts_provider_hint"];
+            txtTtsVolumeLabel.Text = text["tts_volume_label"];
             btnTestTts.Content = text["test_tts"];
             btnTtsElevenLabs.Content = "ElevenLabs";
             btnTtsLocalWindows.Content = _currentUiLanguage switch
@@ -541,7 +1193,47 @@ namespace VPet.Plugin.SmartLolis
             };
             btnTtsGoogle.Content = "Google";
             btnTtsPolly.Content = "Polly";
+            btnTtsFishAudio.Content = "Fish Audio";
+            btnTtsOpenAI.Content = "OpenAI";
+            btnTtsCustom.Content = _currentUiLanguage switch
+            {
+                "ru" => "Свой",
+                "zh" => "自定义",
+                _ => "Custom"
+            };
+            txtFishAudioApiKeyLabel.Text = text["fish_audio_api_key_label"];
+            txtFishAudioApiKeyHint.Text = text["fish_audio_api_key_hint"];
+            txtFishAudioModelLabel.Text = text["fish_audio_model_label"];
+            txtFishAudioModelHint.Text = text["fish_audio_model_hint"];
+            txtFishAudioVoiceIdLabel.Text = text["fish_audio_voice_id_label"];
+            txtFishAudioVoiceIdHint.Text = text["fish_audio_voice_id_hint"];
+            txtOpenAiTtsApiKeyLabel.Text = text["openai_tts_api_key_label"];
+            txtOpenAiTtsApiKeyHint.Text = text["openai_tts_api_key_hint"];
+            txtOpenAiTtsModelLabel.Text = text["openai_tts_model_label"];
+            txtOpenAiTtsModelHint.Text = text["openai_tts_model_hint"];
+            txtOpenAiTtsVoiceLabel.Text = text["openai_tts_voice_label"];
+            txtOpenAiTtsVoiceHint.Text = text["openai_tts_voice_hint"];
+            txtCustomTtsApiUrlLabel.Text = text["custom_tts_api_url_label"];
+            txtCustomTtsApiUrlHint.Text = text["custom_tts_api_url_hint"];
+            txtCustomTtsApiKeyLabel.Text = text["custom_tts_api_key_label"];
+            txtCustomTtsApiKeyHint.Text = text["custom_tts_api_key_hint"];
+            txtCustomTtsModelLabel.Text = text["custom_tts_model_label"];
+            txtCustomTtsModelHint.Text = text["custom_tts_model_hint"];
+            txtCustomTtsVoiceIdLabel.Text = text["custom_tts_voice_id_label"];
+            txtCustomTtsVoiceIdHint.Text = text["custom_tts_voice_id_hint"];
             btnProvCustom.Content = _currentUiLanguage switch
+            {
+                "ru" => "Свой",
+                "zh" => "自定义",
+                _ => "Custom"
+            };
+            btnImgProvLLM.Content = _currentUiLanguage switch
+            {
+                "ru" => "Текущий LLM",
+                "zh" => "当前LLM",
+                _ => "LLM"
+            };
+            btnImgProvCustom.Content = _currentUiLanguage switch
             {
                 "ru" => "Свой",
                 "zh" => "自定义",
@@ -566,11 +1258,44 @@ namespace VPet.Plugin.SmartLolis
             txtPollyVoiceIdHint.Text = text["polly_voice_id_hint"];
             txtBehaviorSectionTitle.Text = text["behavior_title"];
             chkStreaming.Content = text["streaming_toggle"];
+            chkStreaming.ToolTip = text["streaming_toggle_tooltip"];
             chkCommandMode.Content = text["command_mode_toggle"];
+            chkCommandMode.ToolTip = text["command_mode_toggle_tooltip"];
+            chkVision.Content = text["vision_toggle"];
+            chkVision.ToolTip = text["vision_toggle_tooltip"];
+            chkSelfManagement.Content = text["self_management_toggle"];
+            chkSelfManagement.ToolTip = text["self_management_toggle_tooltip"];
+            chkImageGen.Content = text["image_gen_toggle"];
+            chkImageGen.ToolTip = text["image_gen_toggle_tooltip"];
+            txtImageGenTitle.Text = text["image_gen_title"];
+            txtImageGenHint.Text = text["image_gen_hint"];
+            txtImageGenProviderLabel.Text = text["image_gen_provider_label"];
+            txtImageGenApiUrlLabel.Text = text["image_gen_api_url_label"];
+            txtImageGenApiKeyLabel.Text = text["image_gen_api_key_label"];
+            txtImageGenModelLabel.Text = text["image_gen_model_label"];
+            txtImageGenModelHint.Text = text["image_gen_model_hint"];
+            txtImageGenSizeLabel.Text = text["image_gen_size_label"];
+            txtImageGenStyleLabel.Text = text["image_gen_style_label"];
+            txtImageGenStyleHint.Text = text["image_gen_style_hint"];
             chkVoiceInputButton.Content = text["voice_input_toggle"];
+            chkVoiceInputButton.ToolTip = text["voice_input_toggle_tooltip"];
+            chkAutoMemoryCompression.Content = text["auto_memory_compression_toggle"];
+            chkAutoMemoryCompression.ToolTip = text["auto_memory_compression_toggle_tooltip"];
+            chkInitiative.Content = text["initiative_toggle"];
+            chkInitiative.ToolTip = text["initiative_toggle_tooltip"];
+            txtInitiativeIntervalLabel.Text = text["initiative_interval_label"];
+            txtInitiativeIntervalHint.Text = text["initiative_interval_hint"];
+            txtInitiativeIntervalInfo.Text = text["initiative_interval_info"];
+            txtCompressionThresholdLabel.Text = text["compression_threshold_label"];
+            txtCompressionThresholdHint.Text = text["compression_threshold_hint"];
+            txtCompressionThresholdInfo.Text = text["compression_threshold_info"];
             txtCommandModeTitle.Text = text["command_mode_title"];
             btnCommandInfo.Content = text["info_button"];
             txtCommandModeHint.Text = text["command_mode_hint"];
+            txtVisionTitle.Text = text["vision_title"];
+            txtVisionHint.Text = text["vision_hint"];
+            txtVisionTriggerTitle.Text = text["vision_trigger_title"];
+            txtVisionTriggerWords.Text = text["vision_trigger_words"];
             txtCommandExample1.Text = text["command_example_1"];
             txtCommandExample2.Text = text["command_example_2"];
             txtCommandExample3.Text = text["command_example_3"];
@@ -580,7 +1305,8 @@ namespace VPet.Plugin.SmartLolis
             txtSystemPromptLabel.Text = text["system_prompt_label"];
             txtSystemPromptHint.Text = text["system_prompt_hint"];
             btnOpenConsole.Content = text["open_console"];
-            btnClearHistory.Content = text["clear_history"];
+            btnChatHistory.Content = text["chat_history"];
+            btnReset.Content = text["reset"];
             btnSave.Content = text["save"];
             btnCancel.Content = text["cancel"];
             UpdateLlmProviderUi();
@@ -602,14 +1328,17 @@ namespace VPet.Plugin.SmartLolis
             ["llm_api_key_label"] = "API Key",
             ["llm_api_key_hint"] = "Ключ для выбранного провайдера.",
             ["llm_model_label"] = "Модель",
-            ["llm_model_hint"] = "ID модели для выбранного провайдера.",
+            ["llm_model_hint"] = "ID модели для выбранного провайдера. Нажми на лупу в поле, чтобы загрузить актуальный список моделей.",
+            ["fetch_models_hint"] = "Загрузить актуальные модели с эндпоинта провайдера",
             ["get_key_button"] = "Получить ключ",
+            ["models_list_button"] = "Модели",
             ["get_voice_button"] = "Получить голос",
             ["test_llm"] = "TEST LLM",
             ["voice_section_title"] = "VOICE",
             ["tts_toggle_label"] = "TTS",
             ["tts_provider_label"] = "Провайдер голоса",
             ["tts_provider_hint"] = "Выбери, какой сервис будет озвучивать ответы.",
+            ["tts_volume_label"] = "Громкость",
             ["test_tts"] = "TEST TTS",
             ["elevenlabs_api_key_label"] = "ElevenLabs API Key",
             ["elevenlabs_api_key_hint"] = "Нужен только для озвучки через ElevenLabs.",
@@ -628,10 +1357,64 @@ namespace VPet.Plugin.SmartLolis
             ["polly_region_hint"] = "Пример: us-east-1",
             ["polly_voice_id_label"] = "Polly Voice ID",
             ["polly_voice_id_hint"] = "Пример: Tatyana, Maxim, Joanna.",
+            ["fish_audio_api_key_label"] = "Fish Audio API Key",
+            ["fish_audio_api_key_hint"] = "Создай API key на fish.audio/app/api-keys.",
+            ["fish_audio_model_label"] = "Fish Audio Model",
+            ["fish_audio_model_hint"] = "Необязательно. Пусто = модель по умолчанию на сервере.",
+            ["fish_audio_voice_id_label"] = "Fish Audio Voice ID",
+            ["fish_audio_voice_id_hint"] = "ID голоса с fish.audio/discovery. Пресеты: teto, Raiden Shogun, Hatsune Miku (женские голоса). Пусто = голос по умолчанию.",
+            ["openai_tts_api_key_label"] = "OpenAI API Key",
+            ["openai_tts_api_key_hint"] = "OpenAI API key с доступом к text-to-speech.",
+            ["openai_tts_model_label"] = "OpenAI Model",
+            ["openai_tts_model_hint"] = "Пример: tts-1, tts-1-hd, gpt-4o-mini-tts.",
+            ["openai_tts_voice_label"] = "OpenAI Voice",
+            ["openai_tts_voice_hint"] = "Пример: alloy, echo, fable, onyx, nova, shimmer.",
+            ["custom_tts_api_url_label"] = "API URL",
+            ["custom_tts_api_url_hint"] = "Полный URL твоего TTS-эндпоинта (формат запроса OpenAI /audio/speech).",
+            ["custom_tts_api_key_label"] = "API Key",
+            ["custom_tts_api_key_hint"] = "Отправляется как Bearer-токен. Оставь пустым для сервисов без авторизации.",
+            ["custom_tts_model_label"] = "Модель",
+            ["custom_tts_model_hint"] = "ID модели, который отправляется на твой эндпоинт. Пусто = поле не отправляется.",
+            ["custom_tts_voice_id_label"] = "Voice ID",
+            ["custom_tts_voice_id_hint"] = "Голос, который отправляется на твой эндпоинт. Пусто = поле не отправляется.",
             ["behavior_title"] = "ПОВЕДЕНИЕ",
             ["streaming_toggle"] = "Потоковый ответ",
+            ["streaming_toggle_tooltip"] = "Отображать ответ LLM по мере генерации, а не целиком в конце.",
             ["command_mode_toggle"] = "Командный режим",
+            ["command_mode_toggle_tooltip"] = "Распознавать команды в чате: работа, учёба, игра, еда, стоп.",
+            ["vision_toggle"] = "Скриншоты",
+            ["vision_toggle_tooltip"] = "Отправлять скриншоты экрана в LLM для анализа. Требуется модель с поддержкой vision.",
+            ["self_management_toggle"] = "Самоуправление",
+            ["self_management_toggle_tooltip"] = "Позволяет LLM самостоятельно запускать и останавливать занятия питомца в зависимости от контекста разговора.",
+            ["image_gen_toggle"] = "Генерация картинок",
+            ["image_gen_toggle_tooltip"] = "Позволяет LLM рисовать картинки по запросу. Использует API-ключ текущего LLM-провайдера.",
+            ["image_gen_title"] = "ГЕНЕРАЦИЯ КАРТИНОК",
+            ["image_gen_hint"] = "Выберите провайдера генерации. LLM — использует текущий LLM-провайдер. Требуется модель с поддержкой генерации.",
+            ["image_gen_provider_label"] = "Провайдер",
+            ["image_gen_api_url_label"] = "API URL",
+            ["image_gen_api_key_label"] = "API Key",
+            ["image_gen_model_label"] = "Модель",
+            ["image_gen_model_hint"] = "Например: dall-e-3, FLUX.1-schnell.",
+            ["image_gen_size_label"] = "Размер",
+            ["image_gen_style_label"] = "Промпт стиля",
+            ["image_gen_style_hint"] = "Необязательно. Добавляется к каждому запросу. Например: милый аниме-стиль, акварель, мягкие цвета.",
+            ["vision_title"] = "СКРИНШОТЫ",
+            ["vision_hint"] = "Требуется модель с поддержкой vision, способная обрабатывать изображения.",
+            ["vision_trigger_title"] = "Слова-триггеры:",
+            ["vision_trigger_words"] = "скриншот, сделай скриншот, опиши что видишь, что на экране / screenshot, describe what you see, what's on screen / 截图, 截屏",
+            ["vision_confirm_message"] = "Скриншоты экрана отправляются выбранному LLM-провайдеру в настройках. Разработчик мода не несёт ответственности за обработку изображений сторонними сервисами. Принимая, вы берёте ответственность на себя.",
             ["voice_input_toggle"] = "Кнопка голосового ввода",
+            ["voice_input_toggle_tooltip"] = "Показать кнопку микрофона для голосового ввода текста (Windows Win+H).",
+            ["auto_memory_compression_toggle"] = "Автосжатие памяти",
+            ["auto_memory_compression_toggle_tooltip"] = "Автоматически сжимать старые сообщения в сводку при достижении порога.",
+            ["initiative_toggle"] = "Инициатива",
+            ["initiative_toggle_tooltip"] = "Питомец сам начинает разговор каждые N минут без участия пользователя.",
+            ["initiative_interval_label"] = "Компаньён пишет первым — интервал",
+            ["initiative_interval_hint"] = "мин между инициативными сообщениями",
+            ["initiative_interval_info"] = "Компаньон будет писать первым каждые N минут (±30% случайная вариация). Минимум: 5 минут.",
+            ["compression_threshold_label"] = "Порог сжатия",
+            ["compression_threshold_hint"] = "сообщений перед автосжатием",
+            ["compression_threshold_info"] = "Не должен превышать макс. историю сообщений. Старые сообщения сжимаются в сводку, которая остаётся в системном промпте.",
             ["command_mode_title"] = "КОМАНДНЫЙ РЕЖИМ",
             ["info_button"] = "Инфо",
             ["command_mode_hint"] = "Можно писать и свободнее: `займись учебой`, `может, поработаешь?`, `купи воды`, `отмена`. Префиксы тоже работают: /, !, cmd, command, команда, приказ.",
@@ -644,7 +1427,8 @@ namespace VPet.Plugin.SmartLolis
             ["system_prompt_label"] = "Системный промпт",
             ["system_prompt_hint"] = "Этот промпт задаёт тон, характер, ограничения и стиль роли Smart Lolis.",
             ["open_console"] = "Открыть консоль",
-            ["clear_history"] = "Очистить историю",
+            ["reset"] = "Сбросить",
+            ["chat_history"] = "История чата",
             ["save"] = "Сохранить",
             ["cancel"] = "Отмена"
         };
@@ -664,14 +1448,17 @@ namespace VPet.Plugin.SmartLolis
             ["llm_api_key_label"] = "API Key",
             ["llm_api_key_hint"] = "API key for the selected provider.",
             ["llm_model_label"] = "Model",
-            ["llm_model_hint"] = "Model ID for the selected provider.",
+            ["llm_model_hint"] = "Model ID for the selected provider. Click the magnifier in the field to load the live model list.",
+            ["fetch_models_hint"] = "Load live models from the provider endpoint",
             ["get_key_button"] = "Get Key",
+            ["models_list_button"] = "Models",
             ["get_voice_button"] = "Get Voice",
             ["test_llm"] = "TEST LLM",
             ["voice_section_title"] = "VOICE",
             ["tts_toggle_label"] = "TTS",
             ["tts_provider_label"] = "Voice Provider",
             ["tts_provider_hint"] = "Choose which service will generate voice playback.",
+            ["tts_volume_label"] = "Volume",
             ["test_tts"] = "TEST TTS",
             ["elevenlabs_api_key_label"] = "ElevenLabs API Key",
             ["elevenlabs_api_key_hint"] = "Needed only for ElevenLabs playback.",
@@ -690,10 +1477,64 @@ namespace VPet.Plugin.SmartLolis
             ["polly_region_hint"] = "Example: us-east-1",
             ["polly_voice_id_label"] = "Polly Voice ID",
             ["polly_voice_id_hint"] = "Example: Tatyana, Maxim, Joanna.",
+            ["fish_audio_api_key_label"] = "Fish Audio API Key",
+            ["fish_audio_api_key_hint"] = "Create an API key at fish.audio/app/api-keys.",
+            ["fish_audio_model_label"] = "Fish Audio Model",
+            ["fish_audio_model_hint"] = "Optional. Leave empty for the server default model.",
+            ["fish_audio_voice_id_label"] = "Fish Audio Voice ID",
+            ["fish_audio_voice_id_hint"] = "Voice/model ID from fish.audio/discovery. Presets: teto, Raiden Shogun, Hatsune Miku (female voices). Leave empty for the default voice.",
+            ["openai_tts_api_key_label"] = "OpenAI API Key",
+            ["openai_tts_api_key_hint"] = "OpenAI API key with text-to-speech access.",
+            ["openai_tts_model_label"] = "OpenAI Model",
+            ["openai_tts_model_hint"] = "Example: tts-1, tts-1-hd, gpt-4o-mini-tts.",
+            ["openai_tts_voice_label"] = "OpenAI Voice",
+            ["openai_tts_voice_hint"] = "Example: alloy, echo, fable, onyx, nova, shimmer.",
+            ["custom_tts_api_url_label"] = "API URL",
+            ["custom_tts_api_url_hint"] = "Full URL of your own TTS endpoint (OpenAI /audio/speech request format).",
+            ["custom_tts_api_key_label"] = "API Key",
+            ["custom_tts_api_key_hint"] = "Sent as a Bearer token. Leave empty for endpoints without authorization.",
+            ["custom_tts_model_label"] = "Model",
+            ["custom_tts_model_hint"] = "Model ID sent to your endpoint. Leave empty to omit the field.",
+            ["custom_tts_voice_id_label"] = "Voice ID",
+            ["custom_tts_voice_id_hint"] = "Voice parameter sent to your endpoint. Leave empty to omit the field.",
             ["behavior_title"] = "BEHAVIOR",
             ["streaming_toggle"] = "Enable streaming reply",
+            ["streaming_toggle_tooltip"] = "Display the LLM response as it generates, rather than all at once at the end.",
             ["command_mode_toggle"] = "Enable command mode",
+            ["command_mode_toggle_tooltip"] = "Recognize commands in chat: work, study, play, food, stop.",
+            ["vision_toggle"] = "Screenshots",
+            ["vision_toggle_tooltip"] = "Send screenshots of your screen to the LLM for analysis. Requires a vision-capable model.",
+            ["self_management_toggle"] = "Self-management",
+            ["self_management_toggle_tooltip"] = "Lets the LLM start and stop pet activities on its own based on conversation context.",
+            ["image_gen_toggle"] = "Image generation",
+            ["image_gen_toggle_tooltip"] = "Lets the LLM draw images on request. Uses the current LLM provider's API key.",
+            ["image_gen_title"] = "IMAGE GENERATION",
+            ["image_gen_hint"] = "Choose an image generation provider. LLM uses the current LLM provider. Requires a model that supports image generation.",
+            ["image_gen_provider_label"] = "Provider",
+            ["image_gen_api_url_label"] = "API URL",
+            ["image_gen_api_key_label"] = "API Key",
+            ["image_gen_model_label"] = "Model",
+            ["image_gen_model_hint"] = "Example: dall-e-3, FLUX.1-schnell.",
+            ["image_gen_size_label"] = "Image size",
+            ["image_gen_style_label"] = "Style prompt",
+            ["image_gen_style_hint"] = "Optional. Appended to every image prompt. Example: cute anime style, watercolor, soft colors.",
+            ["vision_title"] = "SCREENSHOTS",
+            ["vision_hint"] = "Requires a vision-capable model that can process images.",
+            ["vision_trigger_title"] = "Trigger words:",
+            ["vision_trigger_words"] = "screenshot, describe what you see, what's on screen / скриншот, опиши что видишь, что на экране / 截图, 截屏",
+            ["vision_confirm_message"] = "Screenshots are sent to the LLM provider selected in settings. The mod developer is not responsible for how third-party services process uploaded images. By accepting, you assume all responsibility.",
             ["voice_input_toggle"] = "Enable voice input button",
+            ["voice_input_toggle_tooltip"] = "Show a microphone button for voice text input (Windows Win+H).",
+            ["auto_memory_compression_toggle"] = "Auto memory compression",
+            ["auto_memory_compression_toggle_tooltip"] = "Automatically compress old messages into a summary when the threshold is reached.",
+            ["initiative_toggle"] = "Initiative",
+            ["initiative_toggle_tooltip"] = "The pet starts a conversation on its own every N minutes without user input.",
+            ["initiative_interval_label"] = "Companion writes first — interval",
+            ["initiative_interval_hint"] = "min between proactive messages",
+            ["initiative_interval_info"] = "Companion will write first every N minutes (±30% random variation). Minimum: 5 minutes.",
+            ["compression_threshold_label"] = "Compression threshold",
+            ["compression_threshold_hint"] = "messages before auto-compress",
+            ["compression_threshold_info"] = "Must not exceed Max History Messages. Older messages get compressed into a summary that stays in the system prompt.",
             ["command_mode_title"] = "COMMAND MODE",
             ["info_button"] = "Info",
             ["command_mode_hint"] = "You can phrase commands naturally: `start studying`, `maybe go work`, `buy some water`, `cancel`. Prefixes still work: /, !, cmd, command.",
@@ -706,7 +1547,8 @@ namespace VPet.Plugin.SmartLolis
             ["system_prompt_label"] = "System Prompt",
             ["system_prompt_hint"] = "This prompt defines tone, personality, limits, and roleplay style for Smart Lolis.",
             ["open_console"] = "Open Console",
-            ["clear_history"] = "Clear History",
+            ["reset"] = "Reset",
+            ["chat_history"] = "Chat History",
             ["save"] = "Save",
             ["cancel"] = "Cancel"
         };
@@ -726,14 +1568,17 @@ namespace VPet.Plugin.SmartLolis
             ["llm_api_key_label"] = "API Key",
             ["llm_api_key_hint"] = "所选提供商的 API 密钥。",
             ["llm_model_label"] = "模型",
-            ["llm_model_hint"] = "所选提供商的模型 ID。",
+            ["llm_model_hint"] = "所选提供商的模型 ID。点击输入框内的放大镜加载可用模型列表。",
+            ["fetch_models_hint"] = "从提供商端点加载可用模型列表",
             ["get_key_button"] = "获取密钥",
+            ["models_list_button"] = "模型列表",
             ["get_voice_button"] = "获取声音",
             ["test_llm"] = "测试 LLM",
             ["voice_section_title"] = "VOICE",
             ["tts_toggle_label"] = "TTS",
             ["tts_provider_label"] = "语音提供商",
             ["tts_provider_hint"] = "选择用于语音播放的服务。",
+            ["tts_volume_label"] = "音量",
             ["test_tts"] = "测试 TTS",
             ["elevenlabs_api_key_label"] = "ElevenLabs API Key",
             ["elevenlabs_api_key_hint"] = "仅在使用 ElevenLabs 语音播放时需要。",
@@ -752,10 +1597,64 @@ namespace VPet.Plugin.SmartLolis
             ["polly_region_hint"] = "例如：us-east-1",
             ["polly_voice_id_label"] = "Polly Voice ID",
             ["polly_voice_id_hint"] = "例如：Tatyana、Maxim、Joanna。",
+            ["fish_audio_api_key_label"] = "Fish Audio API Key",
+            ["fish_audio_api_key_hint"] = "在 fish.audio/app/api-keys 创建 API key。",
+            ["fish_audio_model_label"] = "Fish Audio Model",
+            ["fish_audio_model_hint"] = "可选。留空使用服务器默认模型。",
+            ["fish_audio_voice_id_label"] = "Fish Audio Voice ID",
+            ["fish_audio_voice_id_hint"] = "来自 fish.audio/discovery 的声音模型 ID。预设：teto、Raiden Shogun、Hatsune Miku（女声）。留空使用默认声音。",
+            ["openai_tts_api_key_label"] = "OpenAI API Key",
+            ["openai_tts_api_key_hint"] = "具有 text-to-speech 权限的 OpenAI API key。",
+            ["openai_tts_model_label"] = "OpenAI Model",
+            ["openai_tts_model_hint"] = "例如：tts-1、tts-1-hd、gpt-4o-mini-tts。",
+            ["openai_tts_voice_label"] = "OpenAI Voice",
+            ["openai_tts_voice_hint"] = "例如：alloy、echo、fable、onyx、nova、shimmer。",
+            ["custom_tts_api_url_label"] = "API URL",
+            ["custom_tts_api_url_hint"] = "你自己的 TTS 端点完整 URL（OpenAI /audio/speech 请求格式）。",
+            ["custom_tts_api_key_label"] = "API Key",
+            ["custom_tts_api_key_hint"] = "以 Bearer 令牌发送。无需鉴权的服务可留空。",
+            ["custom_tts_model_label"] = "模型",
+            ["custom_tts_model_hint"] = "发送到端点的模型 ID。留空则不发送该字段。",
+            ["custom_tts_voice_id_label"] = "Voice ID",
+            ["custom_tts_voice_id_hint"] = "发送到端点的声音参数。留空则不发送该字段。",
             ["behavior_title"] = "行为",
             ["streaming_toggle"] = "启用流式回复",
+            ["streaming_toggle_tooltip"] = "逐步显示 LLM 回复，而不是在结束时一次性显示。",
             ["command_mode_toggle"] = "启用命令模式",
+            ["command_mode_toggle_tooltip"] = "在聊天中识别命令：工作、学习、玩耍、吃东西、停止。",
+            ["vision_toggle"] = "截图",
+            ["vision_toggle_tooltip"] = "将屏幕截图发送给 LLM 进行分析。需要支持 vision 的模型。",
+            ["self_management_toggle"] = "自主管理",
+            ["self_management_toggle_tooltip"] = "让 LLM 根据对话内容自主启动或停止宠物活动。",
+            ["image_gen_toggle"] = "图片生成",
+            ["image_gen_toggle_tooltip"] = "让 LLM 按要求画画。使用当前 LLM 提供商的 API 密钥。",
+            ["image_gen_title"] = "图片生成",
+            ["image_gen_hint"] = "选择图片生成提供商。LLM 使用当前 LLM 提供商。需要支持图片生成的模型。",
+            ["image_gen_provider_label"] = "提供商",
+            ["image_gen_api_url_label"] = "API URL",
+            ["image_gen_api_key_label"] = "API Key",
+            ["image_gen_model_label"] = "模型",
+            ["image_gen_model_hint"] = "例如：dall-e-3、FLUX.1-schnell。",
+            ["image_gen_size_label"] = "图片尺寸",
+            ["image_gen_style_label"] = "风格提示",
+            ["image_gen_style_hint"] = "可选。附加到每个图片请求。例如：可爱动漫风格、水彩、柔和色彩。",
+            ["vision_title"] = "截图",
+            ["vision_hint"] = "需要支持 vision 的模型才能处理图片。",
+            ["vision_trigger_title"] = "触发词：",
+            ["vision_trigger_words"] = "截图, 截屏 / screenshot, describe what you see / скриншот, опиши что видишь",
+            ["vision_confirm_message"] = "截图将发送到设置中选定的 LLM 提供商。模组开发者不对第三方服务处理上传图片的方式负责。接受即表示您承担所有责任。",
             ["voice_input_toggle"] = "启用语音输入按钮",
+            ["voice_input_toggle_tooltip"] = "显示麦克风按钮用于语音输入文字（Windows Win+H）。",
+            ["auto_memory_compression_toggle"] = "自动压缩记忆",
+            ["auto_memory_compression_toggle_tooltip"] = "达到阈值时自动将旧消息压缩为摘要。",
+            ["initiative_toggle"] = "主动发消息",
+            ["initiative_toggle_tooltip"] = "宠物每 N 分钟自动开始对话，无需用户输入。",
+            ["initiative_interval_label"] = "伙伴主动开口 — 间隔",
+            ["initiative_interval_hint"] = "分钟之间的主动消息间隔",
+            ["initiative_interval_info"] = "伙伴将每隔 N 分钟主动发消息（±30% 随机变化）。最低：5 分钟。",
+            ["compression_threshold_label"] = "压缩阈值",
+            ["compression_threshold_hint"] = "条消息后自动压缩",
+            ["compression_threshold_info"] = "不得超过最大历史消息数。旧消息会被压缩为摘要，保留在系统提示中。",
             ["command_mode_title"] = "命令模式",
             ["info_button"] = "说明",
             ["command_mode_hint"] = "也可以用更自然的说法：`去学习`、`去工作一下吧`、`买点水`、`取消`。前缀也支持：/, !, cmd, command。",
@@ -768,7 +1667,8 @@ namespace VPet.Plugin.SmartLolis
             ["system_prompt_label"] = "系统提示词",
             ["system_prompt_hint"] = "这个提示词定义 Smart Lolis 的语气、个性、限制与角色风格。",
             ["open_console"] = "打开控制台",
-            ["clear_history"] = "清空历史",
+            ["reset"] = "重置",
+            ["chat_history"] = "聊天记录",
             ["save"] = "保存",
             ["cancel"] = "取消"
         };
@@ -800,6 +1700,394 @@ namespace VPet.Plugin.SmartLolis
             {
                 SmartLolisLog.Error("Failed to enumerate installed Windows voices.", ex);
             }
+        }
+
+        private static readonly Geometry EyeOpenGeo = Geometry.Parse(
+            "M 2,12 C 2,12 5.5,5 12,5 18.5,5 22,12 22,12 22,12 18.5,19 12,19 5.5,19 2,12 2,12 Z M 12,9 A 3,3 0 1,1 12,15 A 3,3 0 1,1 12,9 Z");
+
+        private static readonly Geometry EyeClosedGeo = Geometry.Parse(
+            "M 3,3 L 21,21 M 10.6,6.2 A 10.6,10.6 0 0,1 12,6 C 18.5,6 22,13 22,13 A 17,17 0 0,1 18.7,17 M 6.7,6.7 A 17,17 0 0,0 2,13 C 2,13 5.5,20 12,20 A 10.6,10.6 0 0,0 16.2,19.1 M 9.9,9.9 A 3,3 0 0,0 14.1,14.1");
+
+        private static readonly Geometry LockClosedGeo = Geometry.Parse(
+            "M 8,11 L 8,7 A 4,4 0 0,1 16,7 L 16,11 M 6,11 L 18,11 A 1,1 0 0,1 19,12 L 19,18 A 1,1 0 0,1 18,19 L 6,19 A 1,1 0 0,1 5,18 L 5,12 A 1,1 0 0,1 6,11 Z M 12,14 A 1.5,1.5 0 0,0 12,17 A 1.5,1.5 0 0,0 12,14 Z");
+
+        private static readonly Geometry LockOpenGeo = Geometry.Parse(
+            "M 8,11 L 8,7 A 4,4 0 0,1 15.5,5.5 M 6,11 L 18,11 A 1,1 0 0,1 19,12 L 19,18 A 1,1 0 0,1 18,19 L 6,19 A 1,1 0 0,1 5,18 L 5,12 A 1,1 0 0,1 6,11 Z M 12,14 A 1.5,1.5 0 0,0 12,17 A 1.5,1.5 0 0,0 12,14 Z");
+
+        private readonly Dictionary<string, bool> _urlLockState = new();
+
+        private void BtnToggleUrlLock_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button btn || btn.Tag is not string tag) return;
+
+            bool unlocked = !_urlLockState.GetValueOrDefault(tag, false);
+            _urlLockState[tag] = unlocked;
+
+            switch (tag)
+            {
+                case "LlmApiUrl":
+                    txtLlmApiUrl.IsReadOnly = !unlocked;
+                    txtLlmApiUrl.Opacity = unlocked ? 1.0 : 0.6;
+                    icoLlmApiUrlLock.Data = unlocked ? LockOpenGeo : LockClosedGeo;
+                    break;
+                case "ImageGenApiUrl":
+                    txtImageGenApiUrl.IsReadOnly = !unlocked;
+                    txtImageGenApiUrl.Opacity = unlocked ? 1.0 : 0.6;
+                    icoImageGenApiUrlLock.Data = unlocked ? LockOpenGeo : LockClosedGeo;
+                    break;
+            }
+            CheckDirty();
+        }
+
+        private void BtnTogglePassword_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button btn || btn.Tag is not string tag) return;
+
+            PasswordBox pwdBox;
+            TextBox visibleBox;
+            Path icon;
+
+            switch (tag)
+            {
+                case "Llm":
+                    pwdBox = txtLlmApiKey; visibleBox = txtLlmApiKeyVisible; icon = icoLlmApiKey; break;
+                case "ElevenLabs":
+                    pwdBox = txtElevenLabsApiKey; visibleBox = txtElevenLabsApiKeyVisible; icon = icoElevenLabsApiKey; break;
+                case "Google":
+                    pwdBox = txtGoogleApiKey; visibleBox = txtGoogleApiKeyVisible; icon = icoGoogleApiKey; break;
+                case "PollySecret":
+                    pwdBox = txtPollySecretKey; visibleBox = txtPollySecretKeyVisible; icon = icoPollySecretKey; break;
+                case "FishAudio":
+                    pwdBox = txtFishAudioApiKey; visibleBox = txtFishAudioApiKeyVisible; icon = icoFishAudioApiKey; break;
+                case "OpenAiTts":
+                    pwdBox = txtOpenAiTtsApiKey; visibleBox = txtOpenAiTtsApiKeyVisible; icon = icoOpenAiTtsApiKey; break;
+                case "CustomTts":
+                    pwdBox = txtCustomTtsApiKey; visibleBox = txtCustomTtsApiKeyVisible; icon = icoCustomTtsApiKey; break;
+                case "ImageGen":
+                    pwdBox = txtImageGenApiKey; visibleBox = txtImageGenApiKeyVisible; icon = icoImageGenApiKey; break;
+                default:
+                    return;
+            }
+
+            bool show = !_passwordVisible.GetValueOrDefault(tag, false);
+            _passwordVisible[tag] = show;
+
+            if (show)
+            {
+                visibleBox.Text = pwdBox.Password;
+                visibleBox.Visibility = Visibility.Visible;
+                pwdBox.Visibility = Visibility.Collapsed;
+                icon.Data = EyeOpenGeo;
+            }
+            else
+            {
+                pwdBox.Password = visibleBox.Text;
+                pwdBox.Visibility = Visibility.Visible;
+                visibleBox.Visibility = Visibility.Collapsed;
+                icon.Data = EyeClosedGeo;
+            }
+        }
+
+        private void PwdBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                BtnSave_Click(sender, e);
+            }
+        }
+
+        private void TakeSnapshot()
+        {
+            var s = _plugin.PluginSettings;
+            SnapshotCurrentLlmConfig();
+            _snapshot = JsonConvert.DeserializeObject<SmartLolisSettings>(
+                JsonConvert.SerializeObject(s));
+        }
+
+        private void WireChangeTracking()
+        {
+            txtLlmApiUrl.TextChanged += AnyChange;
+            txtLlmApiKey.PasswordChanged += AnyChange;
+            txtLlmApiKeyVisible.TextChanged += AnyChange;
+            cmbLlmModel.SelectionChanged += AnyChange;
+            cmbLlmModel.AddHandler(System.Windows.Controls.TextBox.TextChangedEvent, new TextChangedEventHandler(AnyChange));
+            txtLlmModelCustom.TextChanged += AnyChange;
+            txtElevenLabsApiKey.PasswordChanged += AnyChange;
+            txtElevenLabsApiKeyVisible.TextChanged += AnyChange;
+            cmbElevenLabsVoiceId.SelectionChanged += AnyChange;
+            cmbElevenLabsVoiceId.KeyUp += AnyChange;
+            txtGoogleApiKey.PasswordChanged += AnyChange;
+            txtGoogleApiKeyVisible.TextChanged += AnyChange;
+            cmbGoogleVoiceName.SelectionChanged += AnyChange;
+            cmbGoogleVoiceName.KeyUp += AnyChange;
+            cmbLocalWindowsVoiceName.SelectionChanged += AnyChange;
+            cmbLocalWindowsVoiceName.KeyUp += AnyChange;
+            txtPollyAccessKey.TextChanged += AnyChange;
+            txtPollySecretKey.PasswordChanged += AnyChange;
+            txtPollySecretKeyVisible.TextChanged += AnyChange;
+            cmbPollyRegion.SelectionChanged += AnyChange;
+            cmbPollyVoiceId.SelectionChanged += AnyChange;
+            cmbPollyVoiceId.KeyUp += AnyChange;
+            txtFishAudioApiKey.PasswordChanged += AnyChange;
+            txtFishAudioApiKeyVisible.TextChanged += AnyChange;
+            cmbFishAudioModel.SelectionChanged += AnyChange;
+            cmbFishAudioModel.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(AnyChange));
+            cmbFishAudioVoiceId.SelectionChanged += AnyChange;
+            cmbFishAudioVoiceId.KeyUp += AnyChange;
+            txtOpenAiTtsApiKey.PasswordChanged += AnyChange;
+            txtOpenAiTtsApiKeyVisible.TextChanged += AnyChange;
+            cmbOpenAiTtsModel.SelectionChanged += AnyChange;
+            cmbOpenAiTtsModel.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(AnyChange));
+            cmbOpenAiTtsVoice.SelectionChanged += AnyChange;
+            cmbOpenAiTtsVoice.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(AnyChange));
+            txtCustomTtsApiUrl.TextChanged += AnyChange;
+            txtCustomTtsApiKey.PasswordChanged += AnyChange;
+            txtCustomTtsApiKeyVisible.TextChanged += AnyChange;
+            txtCustomTtsModel.TextChanged += AnyChange;
+            txtCustomTtsVoiceId.TextChanged += AnyChange;
+            cmbUiLanguage.SelectionChanged += AnyChange;
+            txtMaxTokens.TextChanged += AnyChange;
+            txtMaxHistory.TextChanged += AnyChange;
+            txtSystemPrompt.TextChanged += AnyChange;
+            chkLlm.Checked += AnyChange;
+            chkLlm.Unchecked += AnyChange;
+            chkTts.Checked += AnyChange;
+            chkTts.Unchecked += AnyChange;
+            chkStreaming.Checked += AnyChange;
+            chkStreaming.Unchecked += AnyChange;
+            chkCommandMode.Checked += AnyChange;
+            chkCommandMode.Unchecked += AnyChange;
+            chkVision.Checked += ChkVision_Checked;
+            chkVision.Unchecked += AnyChange;
+            chkSelfManagement.Checked += AnyChange;
+            chkSelfManagement.Unchecked += AnyChange;
+            chkImageGen.Checked += AnyChange;
+            chkImageGen.Unchecked += AnyChange;
+            txtImageGenApiUrl.TextChanged += AnyChange;
+            txtImageGenApiKey.PasswordChanged += AnyChange;
+            txtImageGenApiKeyVisible.TextChanged += AnyChange;
+            cmbImageGenModel.SelectionChanged += AnyChange;
+            cmbImageGenModel.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(AnyChange));
+            txtImageGenModelCustom.TextChanged += AnyChange;
+            cmbImageGenSize.SelectionChanged += AnyChange;
+            cmbImageGenSize.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(AnyChange));
+            txtImageGenStyle.TextChanged += AnyChange;
+            chkVoiceInputButton.Checked += AnyChange;
+            chkVoiceInputButton.Unchecked += AnyChange;
+            chkAutoMemoryCompression.Checked += AnyChange;
+            chkAutoMemoryCompression.Unchecked += AnyChange;
+            chkAutoMemoryCompression.Checked += (_, _) => UpdateMemoryCompressionVisibility();
+            chkAutoMemoryCompression.Unchecked += (_, _) => UpdateMemoryCompressionVisibility();
+            txtCompressionThreshold.TextChanged += AnyChange;
+            chkInitiative.Checked += AnyChange;
+            chkInitiative.Unchecked += AnyChange;
+            chkInitiative.Checked += (_, _) => UpdateInitiativeVisibility();
+            chkInitiative.Unchecked += (_, _) => UpdateInitiativeVisibility();
+            txtInitiativeInterval.TextChanged += AnyChange;
+            sldTtsVolume.ValueChanged += AnyChange;
+            sldTtsVolume.ValueChanged += (_, _) => txtTtsVolumeValue.Text = ((int)sldTtsVolume.Value).ToString();
+            btnSave.Style = (Style)FindResource("SecondaryButtonStyle");
+        }
+
+        private void AnyChange(object sender, EventArgs e)
+        {
+            CheckDirty();
+        }
+
+        private void ChkVision_Checked(object sender, RoutedEventArgs e)
+        {
+            var text = _currentUiLanguage switch
+            {
+                "en" => BuildEnglishText(),
+                "zh" => BuildChineseText(),
+                _ => BuildRussianText()
+            };
+            string title = _currentUiLanguage switch
+            {
+                "ru" => "Подтверждение",
+                "zh" => "确认",
+                _ => "Confirmation"
+            };
+            string msg = text["vision_confirm_message"];
+            string yes = _currentUiLanguage switch
+            {
+                "ru" => "Принимаю",
+                "zh" => "我接受",
+                _ => "I Accept"
+            };
+            string no = _currentUiLanguage switch
+            {
+                "ru" => "Отмена",
+                "zh" => "取消",
+                _ => "Cancel"
+            };
+            var dialog = new SmartLolisConfirmDialog(this, title, msg, yes, no);
+            dialog.ShowDialog();
+            if (!dialog.Confirmed)
+            {
+                chkVision.IsChecked = false;
+                return;
+            }
+            AnyChange(sender, e);
+        }
+
+        private string GetLlmPasswordText()
+        {
+            string tag = "Llm";
+            if (_passwordVisible.GetValueOrDefault(tag, false))
+                return txtLlmApiKeyVisible.Text;
+            return txtLlmApiKey.Password;
+        }
+
+        private string GetElevenLabsPasswordText()
+        {
+            string tag = "ElevenLabs";
+            if (_passwordVisible.GetValueOrDefault(tag, false))
+                return txtElevenLabsApiKeyVisible.Text;
+            return txtElevenLabsApiKey.Password;
+        }
+
+        private string GetGooglePasswordText()
+        {
+            string tag = "Google";
+            if (_passwordVisible.GetValueOrDefault(tag, false))
+                return txtGoogleApiKeyVisible.Text;
+            return txtGoogleApiKey.Password;
+        }
+
+        private string GetPollySecretPasswordText()
+        {
+            string tag = "PollySecret";
+            if (_passwordVisible.GetValueOrDefault(tag, false))
+                return txtPollySecretKeyVisible.Text;
+            return txtPollySecretKey.Password;
+        }
+
+        private string GetFishAudioPasswordText()
+        {
+            string tag = "FishAudio";
+            if (_passwordVisible.GetValueOrDefault(tag, false))
+                return txtFishAudioApiKeyVisible.Text;
+            return txtFishAudioApiKey.Password;
+        }
+
+        private string GetOpenAiTtsPasswordText()
+        {
+            string tag = "OpenAiTts";
+            if (_passwordVisible.GetValueOrDefault(tag, false))
+                return txtOpenAiTtsApiKeyVisible.Text;
+            return txtOpenAiTtsApiKey.Password;
+        }
+
+        private string GetCustomTtsPasswordText()
+        {
+            string tag = "CustomTts";
+            if (_passwordVisible.GetValueOrDefault(tag, false))
+                return txtCustomTtsApiKeyVisible.Text;
+            return txtCustomTtsApiKey.Password;
+        }
+
+        private string GetImageGenPasswordText()
+        {
+            string tag = "ImageGen";
+            if (_passwordVisible.GetValueOrDefault(tag, false))
+                return txtImageGenApiKeyVisible.Text;
+            return txtImageGenApiKey.Password;
+        }
+
+        private string GetLlmModelText()
+        {
+            return cmbLlmModel.Visibility == Visibility.Visible ? cmbLlmModel.Text : txtLlmModelCustom.Text;
+        }
+
+        private string GetImageGenModelText()
+        {
+            return cmbImageGenModel.Visibility == Visibility.Visible ? cmbImageGenModel.Text : txtImageGenModelCustom.Text;
+        }
+
+        private void CheckDirty()
+        {
+            var sn = _snapshot;
+            if (sn == null) return;
+
+            bool dirty = false;
+
+            string snImageGenApiKey = "";
+            if (_currentImageGenProvider == "LLM")
+            {
+                var snLlmConfig = sn.GetActiveLlmConfig();
+                snImageGenApiKey = snLlmConfig?.ApiKey ?? "";
+            }
+            else if (sn.ImageGenApiKeys != null && sn.ImageGenApiKeys.TryGetValue(_currentImageGenProvider ?? "", out var snKey))
+                snImageGenApiKey = snKey ?? "";
+
+            dirty |= !string.Equals(_currentLlmProvider, sn.LlmProvider, StringComparison.OrdinalIgnoreCase);
+            dirty |= !string.Equals(_currentTtsProvider, sn.TtsProvider, StringComparison.OrdinalIgnoreCase);
+            dirty |= !string.Equals(GetUiLanguageFromSnapshot(), sn.UiLanguage, StringComparison.OrdinalIgnoreCase);
+            dirty |= !string.Equals(txtMaxTokens.Text, (sn.MaxTokens > 0 ? sn.MaxTokens : 512).ToString());
+            dirty |= !string.Equals(txtMaxHistory.Text, (sn.MaxHistoryMessages > 0 ? sn.MaxHistoryMessages : 20).ToString());
+            dirty |= !string.Equals(txtSystemPrompt.Text ?? "", sn.SystemPrompt ?? "");
+            dirty |= (chkLlm.IsChecked ?? true) != sn.EnableLlm;
+            dirty |= (chkStreaming.IsChecked ?? true) != sn.EnableStreaming;
+            dirty |= (chkTts.IsChecked ?? true) != sn.EnableTts;
+            dirty |= (chkCommandMode.IsChecked ?? true) != sn.EnableCommandMode;
+            dirty |= (chkVision.IsChecked ?? true) != sn.EnableVision;
+            dirty |= (chkSelfManagement.IsChecked ?? false) != sn.EnableSelfManagement;
+            dirty |= (chkImageGen.IsChecked ?? false) != sn.EnableImageGeneration;
+            dirty |= !string.Equals(_currentImageGenProvider ?? "", sn.ImageGenProvider ?? "");
+            if (_currentImageGenProvider != "LLM")
+            {
+                dirty |= !string.Equals(txtImageGenApiUrl.Text ?? "", sn.ImageGenApiUrl ?? "");
+                dirty |= !string.Equals(GetImageGenPasswordText(), snImageGenApiKey ?? "");
+            }
+            dirty |= !string.Equals(GetImageGenModelText() ?? "", sn.ImageGenModel ?? "");
+            dirty |= !string.Equals(cmbImageGenSize.Text ?? "", sn.ImageGenSize ?? "");
+            dirty |= !string.Equals(txtImageGenStyle.Text ?? "", sn.ImageGenStylePrompt ?? "");
+            dirty |= (chkVoiceInputButton.IsChecked ?? true) != sn.EnableVoiceInputButton;
+            dirty |= (chkAutoMemoryCompression.IsChecked ?? false) != sn.EnableAutoMemoryCompression;
+            dirty |= !string.Equals(txtCompressionThreshold.Text, (sn.MemoryCompressionThreshold > 0 ? sn.MemoryCompressionThreshold : 20).ToString());
+            dirty |= (chkInitiative.IsChecked ?? false) != sn.EnableInitiative;
+            dirty |= !string.Equals(txtInitiativeInterval.Text, (sn.InitiativeIntervalMinutes > 0 ? sn.InitiativeIntervalMinutes : 30).ToString());
+            dirty |= (int)sldTtsVolume.Value != sn.TtsVolume;
+
+            dirty |= !string.Equals(cmbElevenLabsVoiceId.Text ?? "", sn.ElevenLabsVoiceId ?? "");
+            dirty |= !string.Equals(GetElevenLabsPasswordText(), sn.ElevenLabsApiKey ?? "");
+            dirty |= !string.Equals(cmbGoogleVoiceName.Text ?? "", sn.GoogleVoiceName ?? "");
+            dirty |= !string.Equals(GetGooglePasswordText(), sn.GoogleApiKey ?? "");
+            dirty |= !string.Equals(cmbLocalWindowsVoiceName.Text ?? "", sn.LocalWindowsVoiceName ?? "");
+            dirty |= !string.Equals(txtPollyAccessKey.Text ?? "", sn.PollyAccessKey ?? "");
+            dirty |= !string.Equals(GetPollySecretPasswordText(), sn.PollySecretKey ?? "");
+            dirty |= !string.Equals(cmbPollyRegion.Text ?? "", sn.PollyRegion ?? "");
+            dirty |= !string.Equals(cmbPollyVoiceId.Text ?? "", sn.PollyVoiceId ?? "");
+            dirty |= !string.Equals(GetFishAudioPasswordText(), sn.FishAudioApiKey ?? "");
+            dirty |= !string.Equals(cmbFishAudioModel.Text ?? "", sn.FishAudioModel ?? "");
+            dirty |= !string.Equals(cmbFishAudioVoiceId.Text ?? "", sn.FishAudioVoiceId ?? "");
+            dirty |= !string.Equals(GetOpenAiTtsPasswordText(), sn.OpenAiTtsApiKey ?? "");
+            dirty |= !string.Equals(cmbOpenAiTtsModel.Text ?? "", sn.OpenAiTtsModel ?? "");
+            dirty |= !string.Equals(cmbOpenAiTtsVoice.Text ?? "", sn.OpenAiTtsVoice ?? "");
+            dirty |= !string.Equals(txtCustomTtsApiUrl.Text ?? "", sn.CustomTtsApiUrl ?? "");
+            dirty |= !string.Equals(GetCustomTtsPasswordText(), sn.CustomTtsApiKey ?? "");
+            dirty |= !string.Equals(txtCustomTtsModel.Text ?? "", sn.CustomTtsModel ?? "");
+            dirty |= !string.Equals(txtCustomTtsVoiceId.Text ?? "", sn.CustomTtsVoiceId ?? "");
+
+            if (!dirty && sn.LlmProviderConfigs.TryGetValue(_currentLlmProvider, out var snConfig))
+            {
+                dirty |= !string.Equals(txtLlmApiUrl.Text ?? "", snConfig.ApiUrl ?? "");
+                dirty |= !string.Equals(GetLlmPasswordText(), snConfig.ApiKey ?? "");
+                dirty |= !string.Equals(GetLlmModelText() ?? "", snConfig.Model ?? "");
+            }
+
+            btnSave.Style = dirty
+                ? (Style)FindResource("PrimaryButtonStyle")
+                : (Style)FindResource("SecondaryButtonStyle");
+        }
+
+        private string GetUiLanguageFromSnapshot()
+        {
+            if (cmbUiLanguage.SelectedItem is ComboBoxItem item && item.Tag is string tag)
+                return tag;
+            return _currentUiLanguage;
         }
 
         private void ShowStatus(string message, StatusKind kind)

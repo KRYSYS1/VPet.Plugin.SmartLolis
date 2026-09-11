@@ -23,7 +23,22 @@ namespace VPet.Plugin.SmartLolis
             if (!string.IsNullOrWhiteSpace(systemPrompt))
                 apiMessages.Add(new { role = "system", content = systemPrompt });
 
-            apiMessages.AddRange(messages.Select(m => (object)new { role = m.Role, content = m.Content }));
+            foreach (var m in messages)
+            {
+                if (m.HasImage)
+                {
+                    var contentParts = new List<object>
+                    {
+                        new { type = "text", text = m.Content ?? "" },
+                        new { type = "image_url", image_url = new { url = $"data:image/png;base64,{m.ImageBase64}" } }
+                    };
+                    apiMessages.Add(new { role = m.Role, content = contentParts });
+                }
+                else
+                {
+                    apiMessages.Add(new { role = m.Role, content = m.Content });
+                }
+            }
 
             var body = new
             {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -43,6 +44,15 @@ namespace VPet.Plugin.SmartLolis
                     break;
                 case "polly":
                     await SpeakWithPollyAsync(text);
+                    break;
+                case "fish audio":
+                    await SpeakWithFishAudioAsync(text);
+                    break;
+                case "openai":
+                    await SpeakWithOpenAiTtsAsync(text);
+                    break;
+                case "custom":
+                    await SpeakWithCustomAsync(text);
                     break;
                 default:
                     await SpeakWithElevenLabsAsync(text);
@@ -102,7 +112,7 @@ namespace VPet.Plugin.SmartLolis
                             SmartLolisLog.Error($"Windows local TTS voice not found: {voiceName}");
                     }
 
-                    voice.Volume = 100;
+                    voice.Volume = Math.Clamp(_settings.TtsVolume, 0, 100);
                     voice.Rate = 0;
                     voice.Speak(text, 0);
                     tcs.SetResult(null);
@@ -296,6 +306,153 @@ namespace VPet.Plugin.SmartLolis
             }
         }
 
+        private async Task SpeakWithFishAudioAsync(string text)
+        {
+            if (string.IsNullOrWhiteSpace(_settings.FishAudioApiKey))
+            {
+                SmartLolisLog.Error("TTS skipped because Fish Audio API key is empty.");
+                return;
+            }
+
+            try
+            {
+                var body = new Dictionary<string, object>
+                {
+                    ["text"] = text,
+                    ["format"] = "mp3"
+                };
+                string voiceId = _settings.FishAudioVoiceId?.Trim();
+                if (!string.IsNullOrWhiteSpace(voiceId))
+                    body["reference_id"] = voiceId;
+
+                SmartLolisLog.Info($"Sending Fish Audio TTS request. Voice: {(string.IsNullOrWhiteSpace(voiceId) ? "(default)" : voiceId)}");
+
+                using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.fish.audio/v1/tts");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.FishAudioApiKey.Trim());
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("audio/mpeg"));
+                string model = _settings.FishAudioModel?.Trim();
+                if (!string.IsNullOrWhiteSpace(model))
+                    request.Headers.TryAddWithoutValidation("model", model);
+                request.Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
+
+                using var response = await _httpClient.SendAsync(request);
+                if (!response.IsSuccessStatusCode)
+                {
+                    string errorBody = await response.Content.ReadAsStringAsync();
+                    SmartLolisLog.Error($"Fish Audio returned {(int)response.StatusCode} {response.ReasonPhrase}.{Environment.NewLine}{errorBody}");
+                    return;
+                }
+
+                byte[] audioBytes = await response.Content.ReadAsByteArrayAsync();
+                await PlayAudioAsync(audioBytes, "mp3");
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("Fish Audio playback failed.", ex);
+                throw;
+            }
+        }
+
+        private async Task SpeakWithOpenAiTtsAsync(string text)
+        {
+            if (string.IsNullOrWhiteSpace(_settings.OpenAiTtsApiKey))
+            {
+                SmartLolisLog.Error("TTS skipped because OpenAI TTS API key is empty.");
+                return;
+            }
+
+            string model = string.IsNullOrWhiteSpace(_settings.OpenAiTtsModel)
+                ? "tts-1"
+                : _settings.OpenAiTtsModel.Trim();
+            string voice = string.IsNullOrWhiteSpace(_settings.OpenAiTtsVoice)
+                ? "alloy"
+                : _settings.OpenAiTtsVoice.Trim();
+
+            try
+            {
+                var body = new
+                {
+                    model,
+                    input = text,
+                    voice,
+                    response_format = "mp3"
+                };
+
+                SmartLolisLog.Info($"Sending OpenAI TTS request. Model: {model} | Voice: {voice}");
+
+                using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/audio/speech");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.OpenAiTtsApiKey.Trim());
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("audio/mpeg"));
+                request.Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
+
+                using var response = await _httpClient.SendAsync(request);
+                if (!response.IsSuccessStatusCode)
+                {
+                    string errorBody = await response.Content.ReadAsStringAsync();
+                    SmartLolisLog.Error($"OpenAI TTS returned {(int)response.StatusCode} {response.ReasonPhrase}.{Environment.NewLine}{errorBody}");
+                    return;
+                }
+
+                byte[] audioBytes = await response.Content.ReadAsByteArrayAsync();
+                await PlayAudioAsync(audioBytes, "mp3");
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("OpenAI TTS playback failed.", ex);
+                throw;
+            }
+        }
+
+        private async Task SpeakWithCustomAsync(string text)
+        {
+            string url = _settings.CustomTtsApiUrl?.Trim();
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                SmartLolisLog.Error("TTS skipped because Custom TTS API URL is empty.");
+                return;
+            }
+
+            try
+            {
+                var body = new Dictionary<string, object>
+                {
+                    ["input"] = text,
+                    ["response_format"] = "mp3"
+                };
+                string model = _settings.CustomTtsModel?.Trim();
+                if (!string.IsNullOrWhiteSpace(model))
+                    body["model"] = model;
+                string voice = _settings.CustomTtsVoiceId?.Trim();
+                if (!string.IsNullOrWhiteSpace(voice))
+                    body["voice"] = voice;
+
+                SmartLolisLog.Info($"Sending Custom TTS request. URL: {url} | Model: {(string.IsNullOrWhiteSpace(model) ? "(omitted)" : model)} | Voice: {(string.IsNullOrWhiteSpace(voice) ? "(omitted)" : voice)}");
+
+                using var request = new HttpRequestMessage(HttpMethod.Post, url);
+                string apiKey = _settings.CustomTtsApiKey?.Trim();
+                if (!string.IsNullOrEmpty(apiKey))
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("audio/mpeg"));
+                request.Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
+
+                using var response = await _httpClient.SendAsync(request);
+                if (!response.IsSuccessStatusCode)
+                {
+                    string errorBody = await response.Content.ReadAsStringAsync();
+                    SmartLolisLog.Error($"Custom TTS returned {(int)response.StatusCode} {response.ReasonPhrase}.{Environment.NewLine}{errorBody}");
+                    return;
+                }
+
+                byte[] audioBytes = await response.Content.ReadAsByteArrayAsync();
+                await PlayAudioAsync(audioBytes, "mp3");
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("Custom TTS playback failed.", ex);
+                throw;
+            }
+        }
+
         private async Task PlayAudioAsync(byte[] audioBytes, string extension)
         {
             string tempFile = Path.Combine(Path.GetTempPath(), $"smartlolis-{Guid.NewGuid():N}.{extension}");
@@ -306,6 +463,7 @@ namespace VPet.Plugin.SmartLolis
             await Application.Current.Dispatcher.InvokeAsync(() =>
             {
                 _mediaPlayer.Stop();
+                _mediaPlayer.Volume = Math.Clamp(_settings.TtsVolume, 0, 100) / 100.0;
                 _mediaPlayer.Open(new Uri(tempFile));
                 _mediaPlayer.Play();
             });

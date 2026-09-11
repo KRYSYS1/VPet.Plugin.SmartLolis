@@ -41,6 +41,9 @@ All OpenAI-compatible providers share a single generic request builder (`OpenAiC
 - **Google Cloud Text-to-Speech** — standard and WaveNet voices (ru, en, zh, ja, ko)
 - **Local Windows** — built-in system voices
 - **Amazon Polly** — AWS neural and standard voices (ru, en, zh, ja, ko)
+- **Fish Audio** — pick any voice from fish.audio/discovery, optional model selection (s2.1-pro-free is free)
+- **OpenAI** — tts-1 / gpt-4o-mini-tts with preset voices
+- **Custom** — any OpenAI-compatible `/audio/speech` endpoint: you provide the API URL, Bearer key, model, and voice
 
 ## Project structure
 

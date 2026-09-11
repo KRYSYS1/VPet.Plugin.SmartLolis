@@ -26,6 +26,8 @@ namespace VPet.Plugin.SmartLolis
         private HiddenDictationHost _dictationHost;
         private PendingActivitySelection _pendingSelection;
         private PendingItemSelection _pendingItemSelection;
+        private SmartLolisScreenshotOverlay _screenshotOverlay;
+        private bool _llmStartedActivity;
         private bool _isStartingVoiceInput;
         private bool _voiceSessionActive;
         private bool _voiceMonitorRunning;
@@ -58,6 +60,9 @@ namespace VPet.Plugin.SmartLolis
             if (string.IsNullOrWhiteSpace(content))
                 return;
 
+            if (TryHandleScreenshotCommand(content))
+                return;
+
             if (TryHandleCommandMode(content))
                 return;
 
@@ -69,13 +74,10 @@ namespace VPet.Plugin.SmartLolis
                 return;
             }
 
-            bool useOpenRouter = string.Equals(_plugin.PluginSettings.LlmProvider, "OpenRouter", StringComparison.OrdinalIgnoreCase);
-            string llmApiKey = useOpenRouter ? _plugin.PluginSettings.OpenRouterApiKey : _plugin.PluginSettings.GroqApiKey;
-            if (string.IsNullOrWhiteSpace(llmApiKey))
+            var llmConfig = _plugin.PluginSettings.GetActiveLlmConfig();
+            if (string.IsNullOrWhiteSpace(llmConfig.ApiKey))
             {
-                DisplayThinkToSayRnd(useOpenRouter
-                    ? "Set your OpenRouter API key in Smart Lolis Settings first."
-                    : "Set your Groq API key in Smart Lolis Settings first.");
+                DisplayThinkToSayRnd($"Set your {_plugin.PluginSettings.LlmProvider ?? "LLM"} API key in Smart Lolis Settings first.");
                 return;
             }
 
@@ -92,9 +94,15 @@ namespace VPet.Plugin.SmartLolis
                     {
                         string fullResponse = await _plugin.LlmService.SendMessageAsync(content, delta =>
                         {
-                            streamingSay.UpdateText(delta);
+                            string clean = SmartLolisService.StripActionTags(delta);
+                            if (!string.IsNullOrWhiteSpace(clean))
+                                streamingSay.UpdateText(clean);
                         });
 
+                        ExecuteLlmActions(fullResponse);
+                        string finalClean = SmartLolisService.StripActionTags(fullResponse);
+                        if (!string.IsNullOrWhiteSpace(finalClean) && finalClean != fullResponse)
+                            streamingSay.UpdateAllText(finalClean);
                         streamingSay.FinishGenerate();
 
                     }
@@ -116,7 +124,9 @@ namespace VPet.Plugin.SmartLolis
                     try
                     {
                         string response = await _plugin.LlmService.SendMessageAsync(content);
-                        DisplayThinkToSayRnd(string.IsNullOrWhiteSpace(response) ? "(No response)" : response);
+                        string cleanResponse = SmartLolisService.StripActionTags(response);
+                        DisplayThinkToSayRnd(string.IsNullOrWhiteSpace(cleanResponse) ? "(No response)" : cleanResponse);
+                        ExecuteLlmActions(response);
 
                     }
                     catch (Exception ex)
@@ -466,6 +476,147 @@ namespace VPet.Plugin.SmartLolis
             _btnVoice.BorderBrush = new SolidColorBrush(Color.FromRgb(106, 196, 245));
         }
 
+        private bool TryHandleScreenshotCommand(string content)
+        {
+            if (!_plugin.PluginSettings.EnableVision)
+                return false;
+
+            if (_plugin.PluginSettings.EnableCommandMode && !IsScreenshotTrigger(content))
+                return false;
+
+            if (!_plugin.PluginSettings.EnableCommandMode && !IsScreenshotTrigger(content))
+                return false;
+
+            if (!IsScreenshotTrigger(content))
+                return false;
+
+            if (_screenshotOverlay != null)
+                return true;
+
+            StartScreenshotCapture();
+            return true;
+        }
+
+        private static bool IsScreenshotTrigger(string text)
+        {
+            string n = NormalizeCommandText(text);
+            return ContainsAny(n,
+                "сделать скриншот", "сделай скриншот", "скриншот", "снимок экрана",
+                "screenshot", "take screenshot", "capture screen", "screen capture",
+                "截图", "截屏", "屏幕截图",
+                "опиши что видишь", "опиши экран", "describe screen", "describe what you see",
+                "что на экране", "what's on screen", "what is on screen");
+        }
+
+        private void StartScreenshotCapture()
+        {
+            if (!_plugin.PluginSettings.EnableLlm)
+            {
+                SpeakLocalResponse("LLM is disabled in Smart Lolis Settings.");
+                return;
+            }
+
+            var llmConfig = _plugin.PluginSettings.GetActiveLlmConfig();
+            if (string.IsNullOrWhiteSpace(llmConfig.ApiKey))
+            {
+                SpeakLocalResponse($"Set your {_plugin.PluginSettings.LlmProvider ?? "LLM"} API key in Smart Lolis Settings first.");
+                return;
+            }
+
+            Dispatcher.Invoke(() =>
+            {
+                _screenshotOverlay = new SmartLolisScreenshotOverlay(
+                    OnScreenshotCaptured,
+                    OnScreenshotCancelled,
+                    _plugin.PluginSettings.UiLanguage ?? "en");
+                _screenshotOverlay.Show();
+            });
+        }
+
+        private void OnScreenshotCaptured(string imageBase64)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _screenshotOverlay = null;
+                IsEnabled = false;
+            });
+
+            string userMessage = _plugin.PluginSettings.UiLanguage switch
+            {
+                "ru" => "Опиши, что ты видишь на скриншоте, своими словами — кратко и мило, 1-2 предложения.",
+                "zh" => "用自己的话简单描述一下截图里有什么，1-2句话，要可爱哦。",
+                _ => "Describe what you see on this screenshot in your own words — briefly and cutely, 1-2 sentences."
+            };
+
+            if (_plugin.PluginSettings.EnableStreaming)
+            {
+                var streamingSay = new SayInfoWithStream();
+                DisplayThinkToSayRnd(streamingSay);
+
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        string fullResponse = await _plugin.LlmService.SendMessageWithImageAsync(userMessage, imageBase64, delta =>
+                        {
+                            string clean = SmartLolisService.StripActionTags(delta);
+                            if (!string.IsNullOrWhiteSpace(clean))
+                                streamingSay.UpdateText(clean);
+                        });
+                        ExecuteLlmActions(fullResponse);
+                        string finalClean = SmartLolisService.StripActionTags(fullResponse);
+                        if (!string.IsNullOrWhiteSpace(finalClean) && finalClean != fullResponse)
+                            streamingSay.UpdateAllText(finalClean);
+                        streamingSay.FinishGenerate();
+                    }
+                    catch (Exception ex)
+                    {
+                        streamingSay.UpdateAllText("Smart Lolis vision request failed\n" + ex.Message);
+                        streamingSay.FinishGenerate();
+                    }
+                    finally
+                    {
+                        Dispatcher.Invoke(() => IsEnabled = true);
+                    }
+                });
+            }
+            else
+            {
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        string response = await _plugin.LlmService.SendMessageWithImageAsync(userMessage, imageBase64);
+                        string cleanResponse = SmartLolisService.StripActionTags(response);
+                        DisplayThinkToSayRnd(string.IsNullOrWhiteSpace(cleanResponse) ? "(No response)" : cleanResponse);
+                        ExecuteLlmActions(response);
+                    }
+                    catch (Exception ex)
+                    {
+                        DisplayThinkToSayRnd("Smart Lolis vision request failed\n" + ex.Message);
+                    }
+                    finally
+                    {
+                        Dispatcher.Invoke(() => IsEnabled = true);
+                    }
+                });
+            }
+        }
+
+        private void OnScreenshotCancelled()
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _screenshotOverlay = null;
+                SpeakLocalResponse(_plugin.PluginSettings.UiLanguage switch
+                {
+                    "ru" => "Скриншот отменён.",
+                    "zh" => "截图已取消。",
+                    _ => "Screenshot cancelled."
+                });
+            });
+        }
+
         private bool TryHandleCommandMode(string content)
         {
             if (_pendingSelection != null)
@@ -732,6 +883,7 @@ namespace VPet.Plugin.SmartLolis
         {
             _pendingSelection = null;
             _pendingItemSelection = null;
+            _llmStartedActivity = false;
             bool hadActiveWork = false;
 
             _plugin.MW.Dispatcher.Invoke(() =>
@@ -758,6 +910,215 @@ namespace VPet.Plugin.SmartLolis
         private void SpeakLocalResponse(string text)
         {
             DisplayThinkToSayRnd(text);
+        }
+
+        private void ExecuteLlmActions(string llmResponse)
+        {
+            var actions = SmartLolisService.ExtractActions(llmResponse);
+            if (actions.Count == 0)
+                return;
+
+            foreach (var action in actions)
+            {
+                if (action.Type == LlmActionType.Draw)
+                {
+                    if (!_plugin.PluginSettings.EnableImageGeneration)
+                        continue;
+                    if (_plugin.PluginSettings.EnableSelfManagement && !_llmStartedActivity)
+                    {
+                        var drawWork = FindDrawingWork();
+                        if (drawWork != null)
+                            StartLlmActivity(drawWork);
+                    }
+                    ExecuteDrawAction(action.Name);
+                    continue;
+                }
+
+                if (!_plugin.PluginSettings.EnableSelfManagement)
+                    continue;
+
+                if (action.Type == LlmActionType.Stop)
+                {
+                    if (_llmStartedActivity)
+                    {
+                        StopCurrentActivity();
+                        SmartLolisLog.Info("LLM action: stopped its own activity.");
+                    }
+                    else
+                    {
+                        bool isWorking = false;
+                        Dispatcher.Invoke(() => { isWorking = _plugin.MW.Main.State == Main.WorkingState.Work; });
+                        if (isWorking)
+                            SmartLolisLog.Info("LLM action: tried to stop activity, but it was user-started. Ignoring.");
+                    }
+                    continue;
+                }
+
+                if (action.Type == LlmActionType.Start)
+                {
+                    GraphHelper.Work match = FindWorkByLlmName(action.Name);
+                    if (match != null)
+                    {
+                        StartLlmActivity(match);
+                        SmartLolisLog.Info($"LLM action: started activity '{match.NameTrans}'.");
+                    }
+                    else
+                    {
+                        SmartLolisLog.Info($"LLM action: could not find activity matching '{action.Name}'.");
+                    }
+                }
+            }
+        }
+
+        private void ExecuteDrawAction(string prompt)
+        {
+            if (string.IsNullOrWhiteSpace(prompt))
+                return;
+
+            SmartLolisLog.Info($"LLM action: draw '{prompt}'.");
+
+            Task.Run(async () =>
+            {
+                await Task.Delay(2000);
+
+                string uiLang = _plugin.PluginSettings.UiLanguage ?? "en";
+                string drawTitle = uiLang switch
+                {
+                    "ru" => "Рисую...",
+                    "zh" => "正在绘画...",
+                    _ => "Drawing..."
+                };
+
+                SmartLolisImageWindow window = null;
+
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    foreach (Window w in Application.Current.Windows)
+                    {
+                        if (w is SmartLolisImageWindow existing)
+                        {
+                            existing.Close();
+                            break;
+                        }
+                    }
+
+                    window = new SmartLolisImageWindow(drawTitle, prompt);
+                    window.Show();
+                });
+
+                try
+                {
+                    var imageService = new SmartLolisImageGenService(_plugin.PluginSettings);
+                    string base64 = await imageService.GenerateImageAsync(prompt);
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (window != null && window.IsVisible)
+                            window.ShowImage(base64);
+                    });
+                }
+                catch (Exception ex)
+                {
+                    SmartLolisLog.Error("Image generation failed.", ex);
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (window != null && window.IsVisible)
+                            window.ShowError(ex.Message);
+                    });
+                }
+            });
+        }
+
+        private void StartLlmActivity(GraphHelper.Work work)
+        {
+            _pendingSelection = null;
+            bool started = false;
+
+            _plugin.MW.Dispatcher.Invoke(() =>
+            {
+                started = _plugin.MW.Main.StartWork(work.Double(_plugin.MW.Set["workmenu"].GetInt("double_" + work.Name, 1)));
+            });
+
+            if (started)
+            {
+                _llmStartedActivity = true;
+                string activitySummary = $"{GetTypeLabel(work.Type)}: {work.NameTrans}";
+                _plugin.LlmService?.SetCurrentActivity(activitySummary);
+                _plugin.LlmService?.SetRecentAction($"LLM started {activitySummary}.");
+            }
+            else
+            {
+                _plugin.LlmService?.SetRecentAction($"LLM tried to start {work.NameTrans}, but the game blocked it.");
+            }
+        }
+
+        private GraphHelper.Work FindWorkByLlmName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return null;
+
+            var allWorks = _plugin.MW.Core.Graph.GraphConfig.Works;
+            if (allWorks == null || allWorks.Count == 0)
+                return null;
+
+            string normalized = NormalizeCommandText(name);
+
+            foreach (var w in allWorks)
+            {
+                if (string.Equals(w.Name, name, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(w.NameTrans, name, StringComparison.OrdinalIgnoreCase))
+                    return w;
+            }
+
+            foreach (var w in allWorks)
+            {
+                if (NormalizeCommandText(w.Name).Contains(normalized, StringComparison.Ordinal) ||
+                    NormalizeCommandText(w.NameTrans).Contains(normalized, StringComparison.Ordinal))
+                    return w;
+            }
+
+            foreach (var w in allWorks)
+            {
+                if (normalized.Contains(NormalizeCommandText(w.Name), StringComparison.Ordinal) ||
+                    normalized.Contains(NormalizeCommandText(w.NameTrans), StringComparison.Ordinal))
+                    return w;
+            }
+
+            return FindWorkMatch(name, allWorks);
+        }
+
+        private GraphHelper.Work FindDrawingWork()
+        {
+            var allWorks = _plugin.MW.Core.Graph.GraphConfig.Works;
+            if (allWorks == null || allWorks.Count == 0)
+                return null;
+
+            string[] drawKeywords = { "draw", "drawing", "paint", "painting", "art",
+                "рисов", "рисун", "живопис",
+                "画画", "绘画", "绘图", "素描" };
+
+            foreach (var w in allWorks)
+            {
+                string nameLower = (w.Name ?? "").ToLowerInvariant();
+                string transLower = (w.NameTrans ?? "").ToLowerInvariant();
+                foreach (var kw in drawKeywords)
+                {
+                    if (nameLower.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                        transLower.Contains(kw, StringComparison.OrdinalIgnoreCase))
+                        return w;
+                }
+            }
+
+            return FindWorkByLlmName("drawing");
+        }
+
+        public void DisplayInitiativeMessage(string text)
+        {
+            DisplayThinkToSayRnd(text);
+        }
+
+        public void ClearLlmStartedActivity()
+        {
+            _llmStartedActivity = false;
         }
 
         private List<GraphHelper.Work> GetAvailableWorks(GraphHelper.Work.WorkType type)

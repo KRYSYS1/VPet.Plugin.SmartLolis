@@ -21,6 +21,30 @@
         <SolidColorBrush x:Key="GlassBrush" Color="#F8FBFD"/>
         <SolidColorBrush x:Key="GlassPanelBrush" Color="#FFFFFF"/>
 
+        <Style TargetType="ToolTip">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrightBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="FontFamily" Value="Bahnschrift"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToolTip">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
             <Setter Property="FontFamily" Value="Bahnschrift" />
@@ -310,7 +334,7 @@
         </Style>
 
         <Style x:Key="CalendarButtonBaseStyle" TargetType="Button">
-            <Setter Property="Width" Value="136" />
+            <Setter Property="Width" Value="131" />
             <Setter Property="Height" Value="38" />
             <Setter Property="Margin" Value="0,0,8,0" />
             <Setter Property="Foreground" Value="#2A5975" />
@@ -431,6 +455,46 @@
         <Style x:Key="TestLlmButtonStyle" TargetType="Button" BasedOn="{StaticResource TestButtonBaseStyle}">
             <Setter Property="Background" Value="#E4F6E8" />
             <Setter Property="BorderBrush" Value="#64B878" />
+        </Style>
+
+        <Style x:Key="VolumeSliderStyle" TargetType="Slider">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Border Background="Transparent">
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Background="{StaticResource AccentBrush}" Height="4" CornerRadius="2" />
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Background="#D0D8E0" Height="4" CornerRadius="2" />
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse Fill="{StaticResource AccentBrush}" Stroke="#FFFFFF" StrokeThickness="2" Width="16" Height="16" />
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="TestTtsButtonStyle" TargetType="Button" BasedOn="{StaticResource TestButtonBaseStyle}">
@@ -563,7 +627,12 @@
 
                         <StackPanel x:Name="panelLlmConfig">
                             <TextBlock x:Name="txtLlmApiUrlLabel" Margin="0,16,0,4" Text="API URL" Style="{StaticResource FieldLabelStyle}" />
-                            <TextBox x:Name="txtLlmApiUrl" />
+                            <Grid>
+                                <TextBox x:Name="txtLlmApiUrl" />
+                                <Button x:Name="btnToggleLlmApiUrlLock" Tag="LlmApiUrl" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnToggleUrlLock_Click" Cursor="Hand">
+                                    <Path x:Name="icoLlmApiUrlLock" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="14" Height="14" />
+                                </Button>
+                            </Grid>
 
                             <Grid Margin="0,16,0,0">
                                 <Grid.ColumnDefinitions>
@@ -572,15 +641,34 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock x:Name="txtLlmApiKeyLabel" Margin="0,0,0,4" Text="API Key" Style="{StaticResource FieldLabelStyle}" />
-                                    <PasswordBox x:Name="txtLlmApiKey" />
+                                    <Grid>
+                                        <PasswordBox x:Name="txtLlmApiKey" KeyDown="PwdBox_KeyDown" />
+                                        <TextBox x:Name="txtLlmApiKeyVisible" Visibility="Collapsed" KeyDown="PwdBox_KeyDown" />
+                                        <Button x:Name="btnToggleLlmApiKey" Tag="Llm" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnTogglePassword_Click" Cursor="Hand">
+                                            <Path x:Name="icoLlmApiKey" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16" />
+                                        </Button>
+                                    </Grid>
                                 </StackPanel>
                                 <Button x:Name="btnGetApiKey" Grid.Column="1" Margin="8,18,0,0" Content="Get Key" Style="{StaticResource AzureButtonStyle}" MinWidth="110" Width="Auto" Height="32" Padding="10,4" Click="BtnGetApiKey_Click" />
                             </Grid>
                             <TextBlock x:Name="txtLlmApiKeyHint" Text="API key for the selected provider." Style="{StaticResource HintStyle}" />
 
                             <TextBlock x:Name="txtLlmModelLabel" Margin="0,16,0,4" Text="Model" Style="{StaticResource FieldLabelStyle}" />
-                            <ComboBox x:Name="cmbLlmModel" IsEditable="True" />
-                            <TextBlock x:Name="txtLlmModelHint" Text="Model ID for the selected provider." Style="{StaticResource HintStyle}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0">
+                                    <ComboBox x:Name="cmbLlmModel" IsEditable="True" />
+                                    <TextBox x:Name="txtLlmModelCustom" Visibility="Collapsed" />
+                                    <Button x:Name="btnFetchModels" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,2" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnFetchModels_Click" Cursor="Hand" ToolTip="Models">
+                                        <Path Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="14" Height="14" Data="M 11,4 A 7,7 0 1,0 11,18 A 7,7 0 1,0 11,4 Z M 16.65,16.65 L 21,21" />
+                                    </Button>
+                                </Grid>
+                                <Button x:Name="btnModelsList" Grid.Column="1" Margin="8,0,0,0" Content="Models" Style="{StaticResource AzureButtonStyle}" MinWidth="80" Width="Auto" Height="32" Padding="10,4" Click="BtnModelsList_Click" />
+                            </Grid>
+                            <TextBlock x:Name="txtLlmModelHint" Text="Model ID for the selected provider. Click the magnifier in the field to load the live model list." Style="{StaticResource HintStyle}" />
                         </StackPanel>
 
                         <Button x:Name="btnTestLlm" Content="TEST LLM" Style="{StaticResource TestLlmButtonStyle}" Click="BtnTestLlm_Click" />
@@ -605,6 +693,9 @@
                             <Button x:Name="btnTtsGoogle" Content="Google" Style="{StaticResource ProviderButtonStyle}" Click="BtnTtsProv_Click" Tag="Google" />
                             <Button x:Name="btnTtsLocalWindows" Content="Local Windows" Style="{StaticResource ProviderButtonStyle}" Click="BtnTtsProv_Click" Tag="Local Windows" />
                             <Button x:Name="btnTtsPolly" Content="Polly" Style="{StaticResource ProviderButtonStyle}" Click="BtnTtsProv_Click" Tag="Polly" />
+                            <Button x:Name="btnTtsFishAudio" Content="Fish Audio" Style="{StaticResource ProviderButtonStyle}" Click="BtnTtsProv_Click" Tag="Fish Audio" />
+                            <Button x:Name="btnTtsOpenAI" Content="OpenAI" Style="{StaticResource ProviderButtonStyle}" Click="BtnTtsProv_Click" Tag="OpenAI" />
+                            <Button x:Name="btnTtsCustom" Content="Custom" Style="{StaticResource ProviderButtonStyle}" Click="BtnTtsProv_Click" Tag="Custom" />
                         </WrapPanel>
                         <TextBlock x:Name="txtTtsProviderHint" Text="Choose which service will generate voice playback." Style="{StaticResource HintStyle}" />
 
@@ -616,7 +707,13 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock x:Name="txtElevenLabsApiKeyLabel" Margin="0,0,0,4" Text="ElevenLabs API Key" Style="{StaticResource FieldLabelStyle}" />
-                                    <PasswordBox x:Name="txtElevenLabsApiKey" />
+                                    <Grid>
+                                        <PasswordBox x:Name="txtElevenLabsApiKey" KeyDown="PwdBox_KeyDown" />
+                                        <TextBox x:Name="txtElevenLabsApiKeyVisible" Visibility="Collapsed" KeyDown="PwdBox_KeyDown" />
+                                        <Button x:Name="btnToggleElevenLabsApiKey" Tag="ElevenLabs" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnTogglePassword_Click" Cursor="Hand">
+                                            <Path x:Name="icoElevenLabsApiKey" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16" />
+                                        </Button>
+                                    </Grid>
                                 </StackPanel>
                                 <Button x:Name="btnGetElevenLabsKey" Grid.Column="1" Margin="8,18,0,0" Content="Get Key" Style="{StaticResource AzureButtonStyle}" MinWidth="110" Width="Auto" Height="32" Padding="10,4" Click="BtnGetTtsApiKey_Click" Tag="ElevenLabs" />
                             </Grid>
@@ -629,11 +726,16 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock x:Name="txtElevenLabsVoiceIdLabel" Margin="0,0,0,4" Text="ElevenLabs Voice ID" Style="{StaticResource FieldLabelStyle}" />
-                                    <ComboBox x:Name="cmbElevenLabsVoiceId"
-                                              IsEditable="True"
-                                              IsTextSearchEnabled="True">
-                                        <ComboBoxItem Content="cgSgspJ2msm6clMCkdW9" />
-                                    </ComboBox>
+                                    <Grid>
+                                        <ComboBox x:Name="cmbElevenLabsVoiceId"
+                                                  IsEditable="True"
+                                                  IsTextSearchEnabled="True">
+                                            <ComboBoxItem Content="cgSgspJ2msm6clMCkdW9" />
+                                        </ComboBox>
+                                        <Button x:Name="btnFetchElevenLabsVoices" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,2" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnFetchElevenLabsVoices_Click" Cursor="Hand" ToolTip="Models">
+                                            <Path Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="14" Height="14" Data="M 11,4 A 7,7 0 1,0 11,18 A 7,7 0 1,0 11,4 Z M 16.65,16.65 L 21,21" />
+                                        </Button>
+                                    </Grid>
                                 </StackPanel>
                                 <Button x:Name="btnGetElevenLabsVoice" Grid.Column="1" Margin="8,18,0,0" Content="Get Voice" Style="{StaticResource AzureButtonStyle}" MinWidth="110" Width="Auto" Height="32" Padding="10,4" Click="BtnGetVoiceId_Click" Tag="ElevenLabs" />
                             </Grid>
@@ -648,7 +750,13 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock x:Name="txtGoogleApiKeyLabel" Margin="0,0,0,4" Text="Google API Key" Style="{StaticResource FieldLabelStyle}" />
-                                    <PasswordBox x:Name="txtGoogleApiKey" />
+                                    <Grid>
+                                        <PasswordBox x:Name="txtGoogleApiKey" KeyDown="PwdBox_KeyDown" />
+                                        <TextBox x:Name="txtGoogleApiKeyVisible" Visibility="Collapsed" KeyDown="PwdBox_KeyDown" />
+                                        <Button x:Name="btnToggleGoogleApiKey" Tag="Google" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnTogglePassword_Click" Cursor="Hand">
+                                            <Path x:Name="icoGoogleApiKey" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16" />
+                                        </Button>
+                                    </Grid>
                                 </StackPanel>
                                 <Button x:Name="btnGetGoogleKey" Grid.Column="1" Margin="8,18,0,0" Content="Get Key" Style="{StaticResource AzureButtonStyle}" MinWidth="110" Width="Auto" Height="32" Padding="10,4" Click="BtnGetTtsApiKey_Click" Tag="Google" />
                             </Grid>
@@ -710,7 +818,13 @@
                             <TextBlock x:Name="txtPollyAccessKeyHint" Text="AWS access key for Amazon Polly." Style="{StaticResource HintStyle}" />
 
                             <TextBlock x:Name="txtPollySecretKeyLabel" Margin="0,16,0,4" Text="Polly Secret Key" Style="{StaticResource FieldLabelStyle}" />
-                            <PasswordBox x:Name="txtPollySecretKey" />
+                            <Grid>
+                                <PasswordBox x:Name="txtPollySecretKey" KeyDown="PwdBox_KeyDown" />
+                                <TextBox x:Name="txtPollySecretKeyVisible" Visibility="Collapsed" KeyDown="PwdBox_KeyDown" />
+                                <Button x:Name="btnTogglePollySecretKey" Tag="PollySecret" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnTogglePassword_Click" Cursor="Hand">
+                                    <Path x:Name="icoPollySecretKey" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16" />
+                                </Button>
+                            </Grid>
 
                             <TextBlock x:Name="txtPollyRegionLabel" Margin="0,16,0,4" Text="Polly Region" Style="{StaticResource FieldLabelStyle}" />
                             <ComboBox x:Name="cmbPollyRegion">
@@ -740,8 +854,142 @@
                                 <ComboBoxItem Content="Takumi" />
                                 <ComboBoxItem Content="Seoyeon" />
                             </ComboBox>
-                            <TextBlock x:Name="txtPollyVoiceIdHint" Text="Example: Tatyana, Maxim, Joanna." Style="{StaticResource HintStyle}" />
+                             <TextBlock x:Name="txtPollyVoiceIdHint" Text="Example: Tatyana, Maxim, Joanna." Style="{StaticResource HintStyle}" />
                         </StackPanel>
+
+                        <StackPanel x:Name="panelFishAudio" Visibility="Collapsed">
+                            <Grid Margin="0,16,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock x:Name="txtFishAudioApiKeyLabel" Margin="0,0,0,4" Text="Fish Audio API Key" Style="{StaticResource FieldLabelStyle}" />
+                                    <Grid>
+                                        <PasswordBox x:Name="txtFishAudioApiKey" KeyDown="PwdBox_KeyDown" />
+                                        <TextBox x:Name="txtFishAudioApiKeyVisible" Visibility="Collapsed" KeyDown="PwdBox_KeyDown" />
+                                        <Button x:Name="btnToggleFishAudioApiKey" Tag="FishAudio" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnTogglePassword_Click" Cursor="Hand">
+                                            <Path x:Name="icoFishAudioApiKey" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16" />
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+                                <Button x:Name="btnGetFishAudioKey" Grid.Column="1" Margin="8,18,0,0" Content="Get Key" Style="{StaticResource AzureButtonStyle}" MinWidth="110" Width="Auto" Height="32" Padding="10,4" Click="BtnGetTtsApiKey_Click" Tag="Fish Audio" />
+                            </Grid>
+                            <TextBlock x:Name="txtFishAudioApiKeyHint" Text="Create an API key at fish.audio/app/api-keys." Style="{StaticResource HintStyle}" />
+
+                            <TextBlock x:Name="txtFishAudioModelLabel" Margin="0,16,0,4" Text="Fish Audio Model" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox x:Name="cmbFishAudioModel" IsEditable="True">
+                                <ComboBoxItem Content="s2.1-pro-free" />
+                                <ComboBoxItem Content="s2.1-pro" />
+                                <ComboBoxItem Content="s1" />
+                            </ComboBox>
+                            <TextBlock x:Name="txtFishAudioModelHint" Text="Optional. Leave empty for the server default model." Style="{StaticResource HintStyle}" />
+
+                            <Grid Margin="0,16,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock x:Name="txtFishAudioVoiceIdLabel" Margin="0,0,0,4" Text="Fish Audio Voice ID" Style="{StaticResource FieldLabelStyle}" />
+                                    <Grid>
+                                        <ComboBox x:Name="cmbFishAudioVoiceId" IsEditable="True" IsTextSearchEnabled="True">
+                                            <ComboBoxItem Content="a3b3f0a9c49340bd8fa722d83c81cb08" />
+                                            <ComboBoxItem Content="5ac6fb7171ba419190700620738209d8" />
+                                            <ComboBoxItem Content="6717a74323274cb296ea9a0da654c977" />
+                                        </ComboBox>
+                                        <Button x:Name="btnFetchFishAudioVoices" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,2" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnFetchFishAudioVoices_Click" Cursor="Hand" ToolTip="Models">
+                                            <Path Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="14" Height="14" Data="M 11,4 A 7,7 0 1,0 11,18 A 7,7 0 1,0 11,4 Z M 16.65,16.65 L 21,21" />
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+                                <Button x:Name="btnGetFishAudioVoice" Grid.Column="1" Margin="8,18,0,0" Content="Get Voice" Style="{StaticResource AzureButtonStyle}" MinWidth="110" Width="Auto" Height="32" Padding="10,4" Click="BtnGetVoiceId_Click" Tag="Fish Audio" />
+                            </Grid>
+                            <TextBlock x:Name="txtFishAudioVoiceIdHint" Text="Voice/model ID from fish.audio/discovery. Presets: teto, Raiden Shogun, Hatsune Miku (female voices). Leave empty for the default voice." Style="{StaticResource HintStyle}" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="panelOpenAiTts" Visibility="Collapsed">
+                            <Grid Margin="0,16,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock x:Name="txtOpenAiTtsApiKeyLabel" Margin="0,0,0,4" Text="OpenAI API Key" Style="{StaticResource FieldLabelStyle}" />
+                                    <Grid>
+                                        <PasswordBox x:Name="txtOpenAiTtsApiKey" KeyDown="PwdBox_KeyDown" />
+                                        <TextBox x:Name="txtOpenAiTtsApiKeyVisible" Visibility="Collapsed" KeyDown="PwdBox_KeyDown" />
+                                        <Button x:Name="btnToggleOpenAiTtsApiKey" Tag="OpenAiTts" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnTogglePassword_Click" Cursor="Hand">
+                                            <Path x:Name="icoOpenAiTtsApiKey" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16" />
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+                                <Button x:Name="btnGetOpenAiTtsKey" Grid.Column="1" Margin="8,18,0,0" Content="Get Key" Style="{StaticResource AzureButtonStyle}" MinWidth="110" Width="Auto" Height="32" Padding="10,4" Click="BtnGetTtsApiKey_Click" Tag="OpenAI" />
+                            </Grid>
+                            <TextBlock x:Name="txtOpenAiTtsApiKeyHint" Text="OpenAI API key with text-to-speech access." Style="{StaticResource HintStyle}" />
+
+                            <TextBlock x:Name="txtOpenAiTtsModelLabel" Margin="0,16,0,4" Text="OpenAI Model" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox x:Name="cmbOpenAiTtsModel" IsEditable="True">
+                                <ComboBoxItem Content="tts-1" />
+                                <ComboBoxItem Content="tts-1-hd" />
+                                <ComboBoxItem Content="gpt-4o-mini-tts" />
+                            </ComboBox>
+                            <TextBlock x:Name="txtOpenAiTtsModelHint" Text="Example: tts-1, tts-1-hd, gpt-4o-mini-tts." Style="{StaticResource HintStyle}" />
+
+                            <TextBlock x:Name="txtOpenAiTtsVoiceLabel" Margin="0,16,0,4" Text="OpenAI Voice" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox x:Name="cmbOpenAiTtsVoice" IsEditable="True">
+                                <ComboBoxItem Content="alloy" />
+                                <ComboBoxItem Content="echo" />
+                                <ComboBoxItem Content="fable" />
+                                <ComboBoxItem Content="onyx" />
+                                <ComboBoxItem Content="nova" />
+                                <ComboBoxItem Content="shimmer" />
+                            </ComboBox>
+                            <TextBlock x:Name="txtOpenAiTtsVoiceHint" Text="Example: alloy, echo, fable, onyx, nova, shimmer." Style="{StaticResource HintStyle}" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="panelCustomTts" Visibility="Collapsed">
+                            <TextBlock x:Name="txtCustomTtsApiUrlLabel" Margin="0,16,0,4" Text="API URL" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox x:Name="txtCustomTtsApiUrl" />
+                            <TextBlock x:Name="txtCustomTtsApiUrlHint" Text="Full URL of your own TTS endpoint (OpenAI-compatible /audio/speech request format)." Style="{StaticResource HintStyle}" />
+
+                            <Grid Margin="0,16,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock x:Name="txtCustomTtsApiKeyLabel" Margin="0,0,0,4" Text="API Key" Style="{StaticResource FieldLabelStyle}" />
+                                    <Grid>
+                                        <PasswordBox x:Name="txtCustomTtsApiKey" KeyDown="PwdBox_KeyDown" />
+                                        <TextBox x:Name="txtCustomTtsApiKeyVisible" Visibility="Collapsed" KeyDown="PwdBox_KeyDown" />
+                                        <Button x:Name="btnToggleCustomTtsApiKey" Tag="CustomTts" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnTogglePassword_Click" Cursor="Hand">
+                                            <Path x:Name="icoCustomTtsApiKey" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16" />
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock x:Name="txtCustomTtsApiKeyHint" Text="Sent as a Bearer token. Leave empty for endpoints without authorization." Style="{StaticResource HintStyle}" />
+
+                            <TextBlock x:Name="txtCustomTtsModelLabel" Margin="0,16,0,4" Text="Model" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox x:Name="txtCustomTtsModel" />
+                            <TextBlock x:Name="txtCustomTtsModelHint" Text="Model ID sent to your endpoint. Leave empty to omit the field." Style="{StaticResource HintStyle}" />
+
+                            <TextBlock x:Name="txtCustomTtsVoiceIdLabel" Margin="0,16,0,4" Text="Voice ID" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox x:Name="txtCustomTtsVoiceId" />
+                            <TextBlock x:Name="txtCustomTtsVoiceIdHint" Text="Voice parameter sent to your endpoint. Leave empty to omit the field." Style="{StaticResource HintStyle}" />
+                        </StackPanel>
+
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="txtTtsVolumeLabel" Text="Volume" Style="{StaticResource FieldLabelStyle}" Margin="0" VerticalAlignment="Center" />
+                            <Slider x:Name="sldTtsVolume" Grid.Column="1" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="5" Margin="12,0,12,0" VerticalAlignment="Center" Style="{StaticResource VolumeSliderStyle}" />
+                            <TextBlock x:Name="txtTtsVolumeValue" Grid.Column="2" Text="80" Style="{StaticResource FieldLabelStyle}" Margin="0" VerticalAlignment="Center" Width="28" TextAlignment="Right" />
+                        </Grid>
 
                         <Button x:Name="btnTestTts" Content="TEST TTS" Style="{StaticResource TestTtsButtonStyle}" Click="BtnTestTts_Click" />
                         <TextBlock x:Name="txtTtsTestHint" Text="Runs a direct voice test with the current provider settings." Style="{StaticResource HintStyle}" />
@@ -752,11 +1000,156 @@
                     <StackPanel>
                         <TextBlock x:Name="txtBehaviorSectionTitle" Text="BEHAVIOR" Style="{StaticResource SectionTitleStyle}" />
 
-                        <StackPanel Orientation="Horizontal" Margin="0,2,0,14">
-                            <CheckBox x:Name="chkStreaming" Content="Enable streaming reply" />
-                            <CheckBox x:Name="chkCommandMode" Content="Enable command mode" />
-                            <CheckBox x:Name="chkVoiceInputButton" Content="Enable voice input button" />
+                        <StackPanel Margin="0,2,0,14">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <CheckBox x:Name="chkCommandMode" Content="Enable command mode" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                                <CheckBox x:Name="chkStreaming" Content="Enable streaming reply" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                                <CheckBox x:Name="chkVoiceInputButton" Content="Enable voice input button" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <CheckBox x:Name="chkAutoMemoryCompression" Content="Auto memory compression" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                                <CheckBox x:Name="chkSelfManagement" Content="Self-management" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                                <CheckBox x:Name="chkInitiative" Content="Initiative" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox x:Name="chkVision" Content="Enable vision" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                                <CheckBox x:Name="chkImageGen" Content="Image generation" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                            </StackPanel>
                         </StackPanel>
+                        <Border Background="#F4FAFE"
+                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="12"
+                                Margin="0,-4,0,12">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, ElementName=chkVision}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <DockPanel LastChildFill="False">
+                                    <TextBlock x:Name="txtVisionTitle" Text="VISION"
+                                               Foreground="{StaticResource HeadBrush}"
+                                               FontFamily="Bahnschrift SemiBold"
+                                               FontSize="13"
+                                               DockPanel.Dock="Left"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock x:Name="txtVisionHint" Text="Requires a vision-capable model that can process images."
+                                           Style="{StaticResource HintStyle}"
+                                           Margin="0,6,0,0"
+                                           TextWrapping="Wrap" />
+                                <TextBlock x:Name="txtVisionTriggerTitle" Text="Trigger words:"
+                                           Foreground="{StaticResource HeadBrush}"
+                                           FontFamily="Bahnschrift SemiBold"
+                                           FontSize="12"
+                                           Margin="0,8,0,0" />
+                                <TextBlock x:Name="txtVisionTriggerWords" Text="скриншот, сделай скриншот, опиши что видишь, что на экране / screenshot, describe what you see, what's on screen / 截图, 截屏"
+                                           Foreground="{StaticResource TextBrush}"
+                                           FontFamily="Bahnschrift"
+                                           FontSize="12"
+                                           Margin="0,4,0,0"
+                                            TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#F4FAFE"
+                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="12"
+                                Margin="0,-4,0,12">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, ElementName=chkImageGen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock x:Name="txtImageGenTitle" Text="IMAGE GENERATION"
+                                           Foreground="{StaticResource HeadBrush}"
+                                           FontFamily="Bahnschrift SemiBold"
+                                           FontSize="13" />
+                                <TextBlock x:Name="txtImageGenHint" Text="Uses the LLM provider's API key. Requires a model that supports image generation (e.g. DALL-E 3)."
+                                           Style="{StaticResource HintStyle}"
+                                           Margin="0,6,0,0"
+                                           TextWrapping="Wrap" />
+                                <TextBlock x:Name="txtImageGenProviderLabel" Text="Provider" Style="{StaticResource FieldLabelStyle}" Margin="0,12,0,4" />
+                                <WrapPanel x:Name="panelImageGenProviders" Margin="0,4,0,0">
+                                    <Button x:Name="btnImgProvLLM" Content="LLM" Style="{StaticResource ProviderButtonStyle}" Click="BtnImgProv_Click" Tag="LLM" />
+                                    <Button x:Name="btnImgProvOpenAI" Content="OpenAI" Style="{StaticResource ProviderButtonStyle}" Click="BtnImgProv_Click" Tag="OpenAI" />
+                                    <Button x:Name="btnImgProvTogether" Content="Together AI" Style="{StaticResource ProviderButtonStyle}" Click="BtnImgProv_Click" Tag="Together AI" />
+                                    <Button x:Name="btnImgProvHuggingFace" Content="HuggingFace" Style="{StaticResource ProviderButtonStyle}" Click="BtnImgProv_Click" Tag="HuggingFace" />
+                                    <Button x:Name="btnImgProvStability" Content="Stability AI" Style="{StaticResource ProviderButtonStyle}" Click="BtnImgProv_Click" Tag="Stability AI" />
+                                    <Button x:Name="btnImgProvEdenAI" Content="Eden AI" Style="{StaticResource ProviderButtonStyle}" Click="BtnImgProv_Click" Tag="Eden AI" />
+                                    <Button x:Name="btnImgProvReplicate" Content="Replicate" Style="{StaticResource ProviderButtonStyle}" Click="BtnImgProv_Click" Tag="Replicate" />
+                                    <Button x:Name="btnImgProvCloudflare" Content="Cloudflare" Style="{StaticResource ProviderButtonStyle}" Click="BtnImgProv_Click" Tag="Cloudflare" />
+                                    <Button x:Name="btnImgProvPollinations" Content="Pollinations" Style="{StaticResource ProviderButtonStyle}" Click="BtnImgProv_Click" Tag="Pollinations" />
+                                    <Button x:Name="btnImgProvCustom" Content="Custom" Style="{StaticResource ProviderButtonStyle}" Click="BtnImgProv_Click" Tag="Custom" />
+                                </WrapPanel>
+                                <StackPanel x:Name="panelImageGenConfig">
+                                    <TextBlock x:Name="txtImageGenApiUrlLabel" Margin="0,12,0,4" Text="API URL" Style="{StaticResource FieldLabelStyle}" />
+                                    <Grid>
+                                        <TextBox x:Name="txtImageGenApiUrl" />
+                                        <Button x:Name="btnToggleImageGenApiUrlLock" Tag="ImageGenApiUrl" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnToggleUrlLock_Click" Cursor="Hand">
+                                            <Path x:Name="icoImageGenApiUrlLock" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="14" Height="14" />
+                                        </Button>
+                                    </Grid>
+                                    <Grid x:Name="panelImageGenApiKey" Margin="0,12,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock x:Name="txtImageGenApiKeyLabel" Margin="0,0,0,4" Text="API Key" Style="{StaticResource FieldLabelStyle}" />
+                                            <Grid>
+                                                <PasswordBox x:Name="txtImageGenApiKey" KeyDown="PwdBox_KeyDown" />
+                                                <TextBox x:Name="txtImageGenApiKeyVisible" Visibility="Collapsed" KeyDown="PwdBox_KeyDown" />
+                                                <Button x:Name="btnToggleImageGenApiKey" Tag="ImageGen" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnTogglePassword_Click" Cursor="Hand">
+                                                    <Path x:Name="icoImageGenApiKey" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16" />
+                                                </Button>
+                                            </Grid>
+                                        </StackPanel>
+                                        <Button x:Name="btnGetImageGenApiKey" Grid.Column="1" Margin="8,18,0,0" Content="Get Key" Style="{StaticResource AzureButtonStyle}" MinWidth="110" Width="Auto" Height="32" Padding="10,4" Click="BtnGetImageGenApiKey_Click" />
+                                    </Grid>
+                                </StackPanel>
+                                <StackPanel x:Name="panelImageGenModel">
+                                    <TextBlock x:Name="txtImageGenModelLabel" Text="Model" Style="{StaticResource FieldLabelStyle}" Margin="0,12,0,4" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Grid.Column="0">
+                                            <ComboBox x:Name="cmbImageGenModel" IsEditable="True" Height="36" />
+                                            <TextBox x:Name="txtImageGenModelCustom" Height="36" Visibility="Collapsed" />
+                                        </Grid>
+                                        <Button x:Name="btnImageGenModelsList" Grid.Column="1" Margin="8,0,0,0" Content="Models" Style="{StaticResource AzureButtonStyle}" MinWidth="80" Width="Auto" Height="32" Padding="10,4" Click="BtnImageGenModelsList_Click" />
+                                    </Grid>
+                                    <TextBlock x:Name="txtImageGenModelHint" Text="Example: dall-e-3, dall-e-2." Style="{StaticResource HintStyle}" />
+                                </StackPanel>
+                                <TextBlock x:Name="txtImageGenSizeLabel" Text="Image size" Style="{StaticResource FieldLabelStyle}" Margin="0,12,0,4" />
+                                <ComboBox x:Name="cmbImageGenSize" Height="36" IsEditable="False">
+                                    <ComboBoxItem Content="1024x1024" />
+                                    <ComboBoxItem Content="1024x1792" />
+                                    <ComboBoxItem Content="1792x1024" />
+                                    <ComboBoxItem Content="512x512" />
+                                    <ComboBoxItem Content="256x256" />
+                                </ComboBox>
+                                <TextBlock x:Name="txtImageGenStyleLabel" Text="Style prompt" Style="{StaticResource FieldLabelStyle}" Margin="0,12,0,4" />
+                                <TextBox x:Name="txtImageGenStyle" Text="" Height="60" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
+                                <TextBlock x:Name="txtImageGenStyleHint" Text="Optional. Appended to every image prompt. Example: cute anime style, watercolor, soft colors." Style="{StaticResource HintStyle}" />
+                            </StackPanel>
+                        </Border>
                         <Border Background="#F4FAFE"
                                 BorderBrush="{StaticResource BorderBrush}"
                                 BorderThickness="1"
@@ -813,10 +1206,28 @@
                                            FontFamily="Bahnschrift"
                                            FontSize="12"
                                            Margin="0,8,0,0" />
-                            </StackPanel>
-                        </Border>
+                             </StackPanel>
+                         </Border>
 
-                        <TextBlock x:Name="txtMaxTokensLabel" Text="Max Tokens" Style="{StaticResource FieldLabelStyle}" />
+                        <StackPanel x:Name="panelInitiative" Margin="0,0,0,12" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="txtInitiativeIntervalLabel" Text="Companion writes first — interval" Foreground="{StaticResource HeadBrush}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBox x:Name="txtInitiativeInterval" Width="60" Height="30" Text="30" Margin="0,0,8,0" />
+                                <TextBlock x:Name="txtInitiativeIntervalHint" Text="min between proactive messages" Foreground="{StaticResource MutedBrush}" FontSize="11" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock x:Name="txtInitiativeIntervalInfo" Text="Companion will write first every N minutes (±30% random variation). Minimum: 5 minutes." Style="{StaticResource HintStyle}" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="panelMemoryCompression" Margin="0,0,0,12" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="txtCompressionThresholdLabel" Text="Compression threshold" Foreground="{StaticResource HeadBrush}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBox x:Name="txtCompressionThreshold" Width="60" Height="30" Text="24" Margin="0,0,8,0" />
+                                <TextBlock x:Name="txtCompressionThresholdHint" Text="messages before auto-compress" Foreground="{StaticResource MutedBrush}" FontSize="11" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock x:Name="txtCompressionThresholdInfo" Text="Should be higher than Max History Messages by +4. Older messages get compressed into a summary that stays in the system prompt." Style="{StaticResource HintStyle}" />
+                        </StackPanel>
+
+                         <TextBlock x:Name="txtMaxTokensLabel" Text="Max Tokens" Style="{StaticResource FieldLabelStyle}" />
                         <TextBox x:Name="txtMaxTokens" />
 
                         <TextBlock x:Name="txtMaxHistoryLabel" Margin="0,16,0,4" Text="Max History Messages" Style="{StaticResource FieldLabelStyle}" />
@@ -840,7 +1251,8 @@
                 CornerRadius="6">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button x:Name="btnOpenConsole" Content="Open Console" Style="{StaticResource SuccessButtonStyle}" Click="BtnOpenConsole_Click" />
-                <Button x:Name="btnClearHistory" Content="Clear History" Style="{StaticResource DangerButtonStyle}" Click="BtnClearHistory_Click" />
+                <Button x:Name="btnChatHistory" Content="Chat History" Style="{StaticResource PurpleButtonStyle}" Click="BtnChatHistory_Click" />
+                <Button x:Name="btnReset" Content="Reset" Style="{StaticResource DangerButtonStyle}" Click="BtnReset_Click" />
                 <Button x:Name="btnSave" Content="Save" Style="{StaticResource PrimaryButtonStyle}" Click="BtnSave_Click" />
                 <Button x:Name="btnCancel" Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" Margin="0" Click="BtnCancel_Click" />
             </StackPanel>
