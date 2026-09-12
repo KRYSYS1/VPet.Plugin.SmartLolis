@@ -192,6 +192,8 @@ namespace VPet.Plugin.SmartLolis
             PluginSettings.EnableLlm = fresh.EnableLlm;
             PluginSettings.EnableStreaming = fresh.EnableStreaming;
             PluginSettings.EnableTts = fresh.EnableTts;
+            PluginSettings.EnableNarrator = fresh.EnableNarrator;
+            PluginSettings.NarratorVoiceId = fresh.NarratorVoiceId;
             PluginSettings.EnableCommandMode = fresh.EnableCommandMode;
             PluginSettings.EnableVision = fresh.EnableVision;
             PluginSettings.EnableVoiceInputButton = fresh.EnableVoiceInputButton;

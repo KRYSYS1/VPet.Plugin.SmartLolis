@@ -249,6 +249,8 @@ namespace VPet.Plugin.SmartLolis
             txtInitiativeInterval.Text = (s.InitiativeIntervalMinutes > 0 ? s.InitiativeIntervalMinutes : 30).ToString();
             sldTtsVolume.Value = s.TtsVolume;
             txtTtsVolumeValue.Text = s.TtsVolume.ToString();
+            chkNarrator.IsChecked = s.EnableNarrator;
+            cmbNarratorVoice.Text = s.NarratorVoiceId ?? string.Empty;
             UpdateMemoryCompressionVisibility();
             UpdateInitiativeVisibility();
             txtSystemPrompt.Text = s.SystemPrompt ?? string.Empty;
@@ -366,6 +368,8 @@ namespace VPet.Plugin.SmartLolis
             s.EnableLlm = chkLlm.IsChecked ?? true;
             s.EnableStreaming = chkStreaming.IsChecked ?? true;
             s.EnableTts = chkTts.IsChecked ?? true;
+            s.EnableNarrator = chkNarrator.IsChecked ?? false;
+            s.NarratorVoiceId = cmbNarratorVoice.Text;
             s.EnableCommandMode = chkCommandMode.IsChecked ?? true;
             s.EnableVision = chkVision.IsChecked ?? true;
             s.EnableSelfManagement = chkSelfManagement.IsChecked ?? false;
@@ -512,6 +516,8 @@ namespace VPet.Plugin.SmartLolis
             s.EnableLlm = chkLlm.IsChecked ?? true;
             s.EnableStreaming = chkStreaming.IsChecked ?? true;
             s.EnableTts = chkTts.IsChecked ?? true;
+            s.EnableNarrator = chkNarrator.IsChecked ?? false;
+            s.NarratorVoiceId = cmbNarratorVoice.Text;
             s.EnableCommandMode = chkCommandMode.IsChecked ?? true;
             s.EnableVision = chkVision.IsChecked ?? true;
             s.EnableSelfManagement = chkSelfManagement.IsChecked ?? false;
@@ -578,7 +584,10 @@ namespace VPet.Plugin.SmartLolis
             try
             {
                 SmartLolisLog.Info("Manual TTS test started from settings window.");
-                await _plugin.TtsService.SpeakAsync("Smart Lolis voice test.");
+                string sample = _plugin.PluginSettings.EnableNarrator
+                    ? "*Narrator voice test.* Smart Lolis voice test."
+                    : "Smart Lolis voice test.";
+                await _plugin.TtsService.SpeakAsync(sample);
                 ShowStatus("TTS test request sent. Check the console log if you hear nothing.", StatusKind.Success);
             }
             catch (System.Exception ex)
@@ -893,6 +902,91 @@ namespace VPet.Plugin.SmartLolis
                     txtTtsTestHint.Text = GetLocalizedTtsTestHint("elevenlabs");
                     break;
             }
+
+            RefreshNarratorVoiceChoices();
+            UpdateNarratorVoiceHint();
+        }
+
+        private void RefreshNarratorVoiceChoices()
+        {
+            string current = cmbNarratorVoice.Text;
+            cmbNarratorVoice.Items.Clear();
+
+            ComboBox source = _currentTtsProvider?.Trim().ToLowerInvariant() switch
+            {
+                "google" => cmbGoogleVoiceName,
+                "local windows" => cmbLocalWindowsVoiceName,
+                "polly" => cmbPollyVoiceId,
+                "fish audio" => cmbFishAudioVoiceId,
+                "openai" => cmbOpenAiTtsVoice,
+                "custom" => null,
+                _ => cmbElevenLabsVoiceId,
+            };
+
+            if (source != null)
+            {
+                foreach (var item in source.Items)
+                {
+                    string value = item is ComboBoxItem ci ? ci.Content?.ToString() : item?.ToString();
+                    if (!string.IsNullOrWhiteSpace(value))
+                        cmbNarratorVoice.Items.Add(new ComboBoxItem { Content = value });
+                }
+            }
+
+            cmbNarratorVoice.Text = current;
+        }
+
+        private void UpdateNarratorVoiceHint()
+        {
+            bool isRu = string.Equals(_currentUiLanguage, "ru", StringComparison.OrdinalIgnoreCase);
+            bool isZh = string.Equals(_currentUiLanguage, "zh", StringComparison.OrdinalIgnoreCase);
+
+            string provider = _currentTtsProvider?.Trim().ToLowerInvariant() ?? "elevenlabs";
+            string hint = provider switch
+            {
+                "google" => isRu
+                    ? "Имя голоса Google, например ru-RU-Wavenet-C или en-US-Neural2-F."
+                    : isZh
+                        ? "Google 语音名称，例如 ru-RU-Wavenet-C 或 en-US-Neural2-F。"
+                        : "A Google voice name, e.g. ru-RU-Wavenet-C or en-US-Neural2-F.",
+                "local windows" => isRu
+                    ? "Название установленного голоса Windows из списка выше."
+                    : isZh
+                        ? "上方列表中的 Windows 已安装语音名称。"
+                        : "An installed Windows voice name from the list above.",
+                "polly" => isRu
+                    ? "ID голоса Amazon Polly, например Penelope, Joanna."
+                    : isZh
+                        ? "Amazon Polly 语音 ID，例如 Penelope、Joanna。"
+                        : "An Amazon Polly voice id, e.g. Penelope, Joanna.",
+                "fish audio" => isRu
+                    ? "ID голоса Fish Audio с fish.audio/discovery или из лупы в поле голоса питомца."
+                    : isZh
+                        ? "来自 fish.audio/discovery 或上方宠物语音的 Fish Audio 声音 ID。"
+                        : "A Fish Audio voice ID from fish.audio/discovery or the pet voice magnifier list.",
+                "openai" => isRu
+                    ? "Имя голоса OpenAI: alloy, echo, fable, onyx, nova, shimmer."
+                    : isZh
+                        ? "OpenAI 声音名称：alloy、echo、fable、onyx、nova、shimmer。"
+                        : "An OpenAI voice name: alloy, echo, fable, onyx, nova, shimmer.",
+                "custom" => isRu
+                    ? "Значение поля voice для твоего эндпоинта (формат OpenAI)."
+                    : isZh
+                        ? "你的端点 OpenAI 格式中 voice 字段的值。"
+                        : "The voice field value your endpoint expects (OpenAI format).",
+                _ => isRu
+                    ? "ID голоса ElevenLabs из твоего аккаунта или Voice Lab."
+                    : isZh
+                        ? "来自你的账号或 Voice Lab 的 ElevenLabs 语音 ID。"
+                        : "An ElevenLabs voice ID from your account or Voice Lab.",
+            };
+
+            string tail = isRu
+                ? " Пусто = диктор не озвучивается."
+                : isZh
+                    ? " 留空则旁白不发音。"
+                    : " Leave empty to skip voicing narration.";
+            txtNarratorVoiceHint.Text = hint + tail;
         }
 
         private string GetLocalizedTtsTestHint(string provider)
@@ -1183,6 +1277,10 @@ namespace VPet.Plugin.SmartLolis
             txtTtsProviderLabel.Text = text["tts_provider_label"];
             txtTtsProviderHint.Text = text["tts_provider_hint"];
             txtTtsVolumeLabel.Text = text["tts_volume_label"];
+            chkNarrator.Content = text["narrator_toggle"];
+            chkNarrator.ToolTip = text["narrator_hint"];
+            txtNarratorTitle.Text = text["narrator_panel_title"];
+            txtNarratorVoiceLabel.Text = text["narrator_voice_label"];
             btnTestTts.Content = text["test_tts"];
             btnTtsElevenLabs.Content = "ElevenLabs";
             btnTtsLocalWindows.Content = _currentUiLanguage switch
@@ -1339,6 +1437,10 @@ namespace VPet.Plugin.SmartLolis
             ["tts_provider_label"] = "Провайдер голоса",
             ["tts_provider_hint"] = "Выбери, какой сервис будет озвучивать ответы.",
             ["tts_volume_label"] = "Громкость",
+            ["narrator_toggle"] = "Режим диктора",
+            ["narrator_hint"] = "Речь питомца озвучивается основным голосом, а описания действий в *звёздочках* (например, *Замирает от удивления*) — отдельным голосом диктора. Когда режим выключен, ИИ не добавляет описания, а звёздочки не озвучиваются.",
+            ["narrator_voice_label"] = "Голос диктора",
+            ["narrator_panel_title"] = "ДИКТОР",
             ["test_tts"] = "TEST TTS",
             ["elevenlabs_api_key_label"] = "ElevenLabs API Key",
             ["elevenlabs_api_key_hint"] = "Нужен только для озвучки через ElevenLabs.",
@@ -1459,6 +1561,10 @@ namespace VPet.Plugin.SmartLolis
             ["tts_provider_label"] = "Voice Provider",
             ["tts_provider_hint"] = "Choose which service will generate voice playback.",
             ["tts_volume_label"] = "Volume",
+            ["narrator_toggle"] = "Narrator mode",
+            ["narrator_hint"] = "Pet speech is voiced by the main voice; short action descriptions in *asterisks* (e.g. *Freezes in surprise*) are voiced by a separate narrator voice. When off, the AI won't produce descriptions and asterisks are never spoken.",
+            ["narrator_voice_label"] = "Narrator voice",
+            ["narrator_panel_title"] = "NARRATOR",
             ["test_tts"] = "TEST TTS",
             ["elevenlabs_api_key_label"] = "ElevenLabs API Key",
             ["elevenlabs_api_key_hint"] = "Needed only for ElevenLabs playback.",
@@ -1579,6 +1685,10 @@ namespace VPet.Plugin.SmartLolis
             ["tts_provider_label"] = "语音提供商",
             ["tts_provider_hint"] = "选择用于语音播放的服务。",
             ["tts_volume_label"] = "音量",
+            ["narrator_toggle"] = "旁白模式",
+            ["narrator_hint"] = "宠物的台词使用主语音，*星号*中的简短动作描写（如 *惊讶地愣住了*）使用单独的旁白语音。关闭后，AI 不会生成交互动作描述，星号内容也不会发音。",
+            ["narrator_voice_label"] = "旁白语音",
+            ["narrator_panel_title"] = "旁白",
             ["test_tts"] = "测试 TTS",
             ["elevenlabs_api_key_label"] = "ElevenLabs API Key",
             ["elevenlabs_api_key_hint"] = "仅在使用 ElevenLabs 语音播放时需要。",
@@ -1854,6 +1964,10 @@ namespace VPet.Plugin.SmartLolis
             chkLlm.Unchecked += AnyChange;
             chkTts.Checked += AnyChange;
             chkTts.Unchecked += AnyChange;
+            chkNarrator.Checked += AnyChange;
+            chkNarrator.Unchecked += AnyChange;
+            cmbNarratorVoice.SelectionChanged += AnyChange;
+            cmbNarratorVoice.KeyUp += AnyChange;
             chkStreaming.Checked += AnyChange;
             chkStreaming.Unchecked += AnyChange;
             chkCommandMode.Checked += AnyChange;
@@ -2031,6 +2145,8 @@ namespace VPet.Plugin.SmartLolis
             dirty |= (chkLlm.IsChecked ?? true) != sn.EnableLlm;
             dirty |= (chkStreaming.IsChecked ?? true) != sn.EnableStreaming;
             dirty |= (chkTts.IsChecked ?? true) != sn.EnableTts;
+            dirty |= (chkNarrator.IsChecked ?? false) != sn.EnableNarrator;
+            dirty |= !string.Equals(cmbNarratorVoice.Text ?? "", sn.NarratorVoiceId ?? "");
             dirty |= (chkCommandMode.IsChecked ?? true) != sn.EnableCommandMode;
             dirty |= (chkVision.IsChecked ?? true) != sn.EnableVision;
             dirty |= (chkSelfManagement.IsChecked ?? false) != sn.EnableSelfManagement;

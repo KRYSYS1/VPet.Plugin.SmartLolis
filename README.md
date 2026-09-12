@@ -8,6 +8,7 @@ Smart Lolis is a VPet plugin that adds:
 - Voice input (Whisper / Groq transcription)
 - Command mode for pet actions (feed, play, sleep, etc.)
 - TTS playback for chat replies and speech bubbles
+- Narrator mode — pet speech and `*action descriptions*` voiced by two separate voices
 - In-game settings window with provider buttons, API key links, and voice presets
 - Multi-language UI (Russian, English, Chinese)
 

@@ -53,6 +53,8 @@ namespace VPet.Plugin.SmartLolis
         public bool EnableLlm { get; set; } = true;
         public bool EnableStreaming { get; set; } = true;
         public bool EnableTts { get; set; } = true;
+        public bool EnableNarrator { get; set; } = false;
+        public string NarratorVoiceId { get; set; } = "";
         public bool EnableCommandMode { get; set; } = true;
         public bool EnableVoiceInputButton { get; set; } = true;
         public bool EnableAutoMemoryCompression { get; set; } = true;

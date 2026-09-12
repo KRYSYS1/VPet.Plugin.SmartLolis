@@ -33,40 +33,98 @@ namespace VPet.Plugin.SmartLolis
                 return;
             }
 
+            if (!_settings.EnableNarrator)
+            {
+                text = System.Text.RegularExpressions.Regex.Replace(text, @"\*+[^*\r\n]+\*+", " ").Trim();
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    SmartLolisLog.Info("TTS skipped because the text contains only narration.");
+                    return;
+                }
+                await SpeakSegmentAsync(text, false);
+                return;
+            }
+
+            foreach (var (segment, narrator) in SplitNarratorSegments(text))
+            {
+                if (string.IsNullOrWhiteSpace(segment))
+                    continue;
+                await SpeakSegmentAsync(segment.Trim(), narrator);
+            }
+        }
+
+        private async Task SpeakSegmentAsync(string text, bool narrator)
+        {
             string provider = (_settings.TtsProvider ?? "ElevenLabs").Trim();
+            string voiceOverride = null;
+
+            if (narrator)
+            {
+                voiceOverride = _settings.NarratorVoiceId?.Trim();
+                if (string.IsNullOrWhiteSpace(voiceOverride))
+                {
+                    SmartLolisLog.Info("Narrator segment skipped because the narrator voice is not configured.");
+                    return;
+                }
+                SmartLolisLog.Info($"Speaking narrator segment with voice '{voiceOverride}'. Text length: {text.Length}");
+            }
+
             switch (provider.ToLowerInvariant())
             {
                 case "local windows":
-                    await SpeakWithLocalWindowsAsync(text);
+                    await SpeakWithLocalWindowsAsync(text, voiceOverride);
                     break;
                 case "google":
-                    await SpeakWithGoogleAsync(text);
+                    await SpeakWithGoogleAsync(text, voiceOverride);
                     break;
                 case "polly":
-                    await SpeakWithPollyAsync(text);
+                    await SpeakWithPollyAsync(text, voiceOverride);
                     break;
                 case "fish audio":
-                    await SpeakWithFishAudioAsync(text);
+                    await SpeakWithFishAudioAsync(text, voiceOverride);
                     break;
                 case "openai":
-                    await SpeakWithOpenAiTtsAsync(text);
+                    await SpeakWithOpenAiTtsAsync(text, voiceOverride);
                     break;
                 case "custom":
-                    await SpeakWithCustomAsync(text);
+                    await SpeakWithCustomAsync(text, voiceOverride);
                     break;
                 default:
-                    await SpeakWithElevenLabsAsync(text);
+                    await SpeakWithElevenLabsAsync(text, voiceOverride);
                     break;
             }
         }
 
-        private async Task SpeakWithLocalWindowsAsync(string text)
+        private static System.Collections.Generic.IEnumerable<(string Text, bool IsNarrator)> SplitNarratorSegments(string text)
+        {
+            var result = new List<(string, bool)>();
+            var regex = new System.Text.RegularExpressions.Regex(@"\*+([^*\r\n]+)\*+");
+            int lastIndex = 0;
+
+            foreach (System.Text.RegularExpressions.Match match in regex.Matches(text))
+            {
+                if (match.Index > lastIndex)
+                    result.Add((text.Substring(lastIndex, match.Index - lastIndex), false));
+                result.Add((match.Groups[1].Value, true));
+                lastIndex = match.Index + match.Length;
+            }
+
+            if (lastIndex < text.Length)
+                result.Add((text.Substring(lastIndex), false));
+
+            return result;
+        }
+
+        private async Task SpeakWithLocalWindowsAsync(string text, string voiceOverride = null)
         {
             try
             {
-                SmartLolisLog.Info($"Sending Local Windows TTS request. Voice: {(_settings.LocalWindowsVoiceName?.Trim() ?? "(default)")} | Text length: {text.Length}");
+                string voice = !string.IsNullOrWhiteSpace(voiceOverride)
+                    ? voiceOverride
+                    : _settings.LocalWindowsVoiceName?.Trim();
+                SmartLolisLog.Info($"Sending Local Windows TTS request. Voice: {(string.IsNullOrWhiteSpace(voice) ? "(default)" : voice)} | Text length: {text.Length}");
 
-                await RunLocalWindowsSpeechAsync(text);
+                await RunLocalWindowsSpeechAsync(text, voice);
                 SmartLolisLog.Info("Local Windows TTS playback finished.");
             }
             catch (Exception ex)
@@ -78,6 +136,11 @@ namespace VPet.Plugin.SmartLolis
 
         private Task RunLocalWindowsSpeechAsync(string text)
         {
+            return RunLocalWindowsSpeechAsync(text, null);
+        }
+
+        private Task RunLocalWindowsSpeechAsync(string text, string voiceName)
+        {
             var tcs = new TaskCompletionSource<object>();
             var thread = new Thread(() =>
             {
@@ -88,7 +151,6 @@ namespace VPet.Plugin.SmartLolis
                         throw new InvalidOperationException("Windows SAPI voice is not available on this system.");
 
                     dynamic voice = Activator.CreateInstance(voiceType);
-                    string voiceName = _settings.LocalWindowsVoiceName?.Trim();
                     if (!string.IsNullOrWhiteSpace(voiceName))
                     {
                         bool matched = false;
@@ -129,9 +191,13 @@ namespace VPet.Plugin.SmartLolis
             return tcs.Task;
         }
 
-        private async Task SpeakWithElevenLabsAsync(string text)
+        private async Task SpeakWithElevenLabsAsync(string text, string voiceOverride = null)
         {
-            if (string.IsNullOrWhiteSpace(_settings.ElevenLabsApiKey) || string.IsNullOrWhiteSpace(_settings.ElevenLabsVoiceId))
+            string voiceId = string.IsNullOrWhiteSpace(voiceOverride)
+                ? _settings.ElevenLabsVoiceId
+                : voiceOverride;
+
+            if (string.IsNullOrWhiteSpace(_settings.ElevenLabsApiKey) || string.IsNullOrWhiteSpace(voiceId))
             {
                 SmartLolisLog.Error("TTS skipped because ElevenLabs API key or Voice ID is empty.");
                 return;
@@ -139,7 +205,7 @@ namespace VPet.Plugin.SmartLolis
 
             try
             {
-                string url = $"https://api.elevenlabs.io/v1/text-to-speech/{_settings.ElevenLabsVoiceId}";
+                string url = $"https://api.elevenlabs.io/v1/text-to-speech/{voiceId}";
                 var body = new
                 {
                     text,
@@ -151,7 +217,7 @@ namespace VPet.Plugin.SmartLolis
                     }
                 };
 
-                SmartLolisLog.Info($"Sending ElevenLabs TTS request. Voice ID: {_settings.ElevenLabsVoiceId}");
+                SmartLolisLog.Info($"Sending ElevenLabs TTS request. Voice ID: {voiceId}");
 
                 using var request = new HttpRequestMessage(HttpMethod.Post, url);
                 request.Headers.Add("xi-api-key", _settings.ElevenLabsApiKey);
@@ -176,7 +242,7 @@ namespace VPet.Plugin.SmartLolis
             }
         }
 
-        private async Task SpeakWithGoogleAsync(string text)
+        private async Task SpeakWithGoogleAsync(string text, string voiceOverride = null)
         {
             if (string.IsNullOrWhiteSpace(_settings.GoogleApiKey))
             {
@@ -184,9 +250,11 @@ namespace VPet.Plugin.SmartLolis
                 return;
             }
 
-            string voiceName = string.IsNullOrWhiteSpace(_settings.GoogleVoiceName)
-                ? "ru-RU-Standard-A"
-                : _settings.GoogleVoiceName.Trim();
+            string voiceName = !string.IsNullOrWhiteSpace(voiceOverride)
+                ? voiceOverride.Trim()
+                : string.IsNullOrWhiteSpace(_settings.GoogleVoiceName)
+                    ? "ru-RU-Standard-A"
+                    : _settings.GoogleVoiceName.Trim();
 
             string languageCode = GetGoogleLanguageCode(voiceName);
 
@@ -237,12 +305,16 @@ namespace VPet.Plugin.SmartLolis
             }
         }
 
-        private async Task SpeakWithPollyAsync(string text)
+        private async Task SpeakWithPollyAsync(string text, string voiceOverride = null)
         {
+            string voiceId = string.IsNullOrWhiteSpace(voiceOverride)
+                ? _settings.PollyVoiceId
+                : voiceOverride;
+
             if (string.IsNullOrWhiteSpace(_settings.PollyAccessKey) ||
                 string.IsNullOrWhiteSpace(_settings.PollySecretKey) ||
                 string.IsNullOrWhiteSpace(_settings.PollyRegion) ||
-                string.IsNullOrWhiteSpace(_settings.PollyVoiceId))
+                string.IsNullOrWhiteSpace(voiceId))
             {
                 SmartLolisLog.Error("TTS skipped because Amazon Polly credentials, region, or voice id is empty.");
                 return;
@@ -259,7 +331,7 @@ namespace VPet.Plugin.SmartLolis
                 {
                     OutputFormat = "mp3",
                     Text = text,
-                    VoiceId = _settings.PollyVoiceId.Trim(),
+                    VoiceId = voiceId.Trim(),
                     TextType = "text"
                 });
 
@@ -280,7 +352,7 @@ namespace VPet.Plugin.SmartLolis
                 string authorizationHeader =
                     $"AWS4-HMAC-SHA256 Credential={_settings.PollyAccessKey.Trim()}/{credentialScope}, SignedHeaders={signedHeaders}, Signature={signature}";
 
-                SmartLolisLog.Info($"Sending Amazon Polly TTS request. Voice ID: {_settings.PollyVoiceId}");
+                SmartLolisLog.Info($"Sending Amazon Polly TTS request. Voice ID: {voiceId}");
 
                 using var request = new HttpRequestMessage(HttpMethod.Post, url);
                 request.Headers.TryAddWithoutValidation("Authorization", authorizationHeader);
@@ -306,7 +378,7 @@ namespace VPet.Plugin.SmartLolis
             }
         }
 
-        private async Task SpeakWithFishAudioAsync(string text)
+        private async Task SpeakWithFishAudioAsync(string text, string voiceOverride = null)
         {
             if (string.IsNullOrWhiteSpace(_settings.FishAudioApiKey))
             {
@@ -321,7 +393,9 @@ namespace VPet.Plugin.SmartLolis
                     ["text"] = text,
                     ["format"] = "mp3"
                 };
-                string voiceId = _settings.FishAudioVoiceId?.Trim();
+                string voiceId = !string.IsNullOrWhiteSpace(voiceOverride)
+                    ? voiceOverride.Trim()
+                    : _settings.FishAudioVoiceId?.Trim();
                 if (!string.IsNullOrWhiteSpace(voiceId))
                     body["reference_id"] = voiceId;
 
@@ -353,7 +427,7 @@ namespace VPet.Plugin.SmartLolis
             }
         }
 
-        private async Task SpeakWithOpenAiTtsAsync(string text)
+        private async Task SpeakWithOpenAiTtsAsync(string text, string voiceOverride = null)
         {
             if (string.IsNullOrWhiteSpace(_settings.OpenAiTtsApiKey))
             {
@@ -364,9 +438,11 @@ namespace VPet.Plugin.SmartLolis
             string model = string.IsNullOrWhiteSpace(_settings.OpenAiTtsModel)
                 ? "tts-1"
                 : _settings.OpenAiTtsModel.Trim();
-            string voice = string.IsNullOrWhiteSpace(_settings.OpenAiTtsVoice)
-                ? "alloy"
-                : _settings.OpenAiTtsVoice.Trim();
+            string voice = !string.IsNullOrWhiteSpace(voiceOverride)
+                ? voiceOverride.Trim()
+                : string.IsNullOrWhiteSpace(_settings.OpenAiTtsVoice)
+                    ? "alloy"
+                    : _settings.OpenAiTtsVoice.Trim();
 
             try
             {
@@ -403,7 +479,7 @@ namespace VPet.Plugin.SmartLolis
             }
         }
 
-        private async Task SpeakWithCustomAsync(string text)
+        private async Task SpeakWithCustomAsync(string text, string voiceOverride = null)
         {
             string url = _settings.CustomTtsApiUrl?.Trim();
             if (string.IsNullOrWhiteSpace(url))
@@ -422,7 +498,9 @@ namespace VPet.Plugin.SmartLolis
                 string model = _settings.CustomTtsModel?.Trim();
                 if (!string.IsNullOrWhiteSpace(model))
                     body["model"] = model;
-                string voice = _settings.CustomTtsVoiceId?.Trim();
+                string voice = !string.IsNullOrWhiteSpace(voiceOverride)
+                    ? voiceOverride.Trim()
+                    : _settings.CustomTtsVoiceId?.Trim();
                 if (!string.IsNullOrWhiteSpace(voice))
                     body["voice"] = voice;
 

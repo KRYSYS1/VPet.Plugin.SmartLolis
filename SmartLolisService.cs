@@ -516,6 +516,10 @@ namespace VPet.Plugin.SmartLolis
                 ? "You are Smart Lolis, a cute and clever desktop companion. Reply briefly, warmly, and with personality."
                 : _settings.SystemPrompt.Trim();
 
+            basePrompt += _settings.EnableNarrator
+                ? "\n\nNARRATOR MODE is ON: your spoken words must be plain text only. Short scene/action descriptions (what you do, how you react) must be wrapped in *asterisks* as separate stage directions, e.g. *Замирает от удивления*, *tilts head curiously*. Keep each narration 2-5 words, third person, and never put spoken dialogue inside asterisks. Narration is voiced by a different narrator voice, so don't read it aloud in your speech."
+                : "\n\nNever use *asterisks* or stage directions in your replies — output only plain spoken words.";
+
             string currentActivity;
             string recentAction;
             string compressedMemory;

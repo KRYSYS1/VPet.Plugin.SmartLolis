@@ -1014,8 +1014,39 @@
                             <StackPanel Orientation="Horizontal">
                                 <CheckBox x:Name="chkVision" Content="Enable vision" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
                                 <CheckBox x:Name="chkImageGen" Content="Image generation" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                                <CheckBox x:Name="chkNarrator" Content="Narrator mode" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
                             </StackPanel>
                         </StackPanel>
+                        <Border Background="#F4FAFE"
+                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="12"
+                                Margin="0,-4,0,12"
+                                x:Name="panelNarrator">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, ElementName=chkNarrator}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock x:Name="txtNarratorTitle" Text="NARRATOR"
+                                           Foreground="{StaticResource HeadBrush}"
+                                           FontFamily="Bahnschrift SemiBold"
+                                           FontSize="13" />
+                                <TextBlock x:Name="txtNarratorVoiceLabel" Text="Narrator voice"
+                                           Margin="0,8,0,4"
+                                           Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox x:Name="cmbNarratorVoice" IsEditable="True" IsTextSearchEnabled="True" />
+                                <TextBlock x:Name="txtNarratorVoiceHint" Text="A voice from the current TTS provider. Leave empty to skip voicing narration."
+                                           Style="{StaticResource HintStyle}" />
+                            </StackPanel>
+                        </Border>
                         <Border Background="#F4FAFE"
                                 BorderBrush="{StaticResource BorderBrush}"
                                 BorderThickness="1"
