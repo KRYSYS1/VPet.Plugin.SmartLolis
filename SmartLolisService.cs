@@ -590,6 +590,10 @@ namespace VPet.Plugin.SmartLolis
                 context.AppendLine("You can control activities. To start an activity, include [action:start:activity_name] in your reply (use the exact activity name from the list). To stop the current activity, include [action:stop]. IMPORTANT RULES: (1) If the user EXPLICITLY asks you to start/stop an activity (e.g. 'turn on the fan', 'включи вентилятор', 'start working', 'stop it'), execute the action immediately with a brief confirmation. (2) If the user merely hints or implies they want something (e.g. 'it's hot', 'жарко', 'I'm bored'), do NOT execute the action — instead, suggest it as a question and wait for their confirmation (e.g. 'Want me to turn on the fan?', 'Включить вентилятор?'). Only execute when the user explicitly agrees. These tags are hidden from the user — surround them with your normal reply text.");
             if (_settings.EnableImageGeneration)
                 context.AppendLine("You can draw images. When the user asks you to draw something, or when you're doing a drawing activity and want to show your art, include [action:draw:description] in your reply with a short description of what to draw. Say something like 'I'll draw that for you!' or 'Let me paint this...' before the tag. The tag is hidden from the user — the image will appear in a separate window. Keep descriptions concise (1 sentence).");
+            if (_settings.EnablePcControl)
+                context.AppendLine("You have JARVIS MODE: you can open websites and launch programs on the user's computer. When the user asks to open, launch or visit something (e.g. 'открой ютуб', 'open youtube', 'запусти калькулятор', 'запусти фотошоп'), include [action:open:TARGET] in your reply, where TARGET is just what to open as a short name (like youtube, github, calculator, steam) with no verbs. TARGET can be a website (youtube, google, twitch, vk, telegram, chatgpt, netflix...) or a program installed on the PC (photoshop, vlc, steam, discord, spotify, obs, chrome, calculator, notepad...) — use its natural name. Say a brief natural confirmation out loud too (e.g. 'Opening YouTube!'). Opening/launching is the ONLY computer ability you have — never claim to change files, send messages or control anything else. The tag is hidden from the user.");
+            if (_settings.EnableVision && _settings.VisionAutoMode)
+                context.AppendLine("AUTO SCREEN LOOKING: you may look at the user's screen when it helps (they ask about what's on screen, shared their work, or the answer depends on it). First check whether a screenshot image is already attached to the latest user message — if it is, just answer about it. If you need a fresh look, reply with a short natural confirmation (e.g. 'Let me take a look!', 'Сейчас посмотрю!') followed by the hidden tag [action:see]. Right after that you will receive the screen capture: describe/answer then. NEVER invent screen contents without an attached image. This is passive observation of the desktop only — you cannot click, type or change anything.");
             context.AppendLine("In the conversation history, assistant messages starting with \"[Pet said on its own]\" are things the pet said autonomously (game events, moods, other mods). These are NOT your words — treat them as the pet's independent speech and react to them naturally.");
             return $"{basePrompt}\n\n{context.ToString().TrimEnd()}";
         }
@@ -625,7 +629,7 @@ namespace VPet.Plugin.SmartLolis
         {
             if (string.IsNullOrWhiteSpace(text))
                 return text;
-            return System.Text.RegularExpressions.Regex.Replace(text, @"\[action:start:[^\]]+\]|\[action:stop\]|\[action:draw:[^\]]+\]", "").Trim();
+            return System.Text.RegularExpressions.Regex.Replace(text, @"\[action:start:[^\]]+\]|\[action:stop\]|\[action:draw:[^\]]+\]|\[action:open:[^\]]+\]|\[action:see\]", "").Trim();
         }
 
         public static List<LlmAction> ExtractActions(string text)
@@ -651,6 +655,17 @@ namespace VPet.Plugin.SmartLolis
                 actions.Add(new LlmAction { Type = LlmActionType.Draw, Name = m.Groups[1].Value.Trim() });
             }
 
+            var openMatches = System.Text.RegularExpressions.Regex.Matches(text, @"\[action:open:([^\]]+)\]");
+            foreach (System.Text.RegularExpressions.Match m in openMatches)
+            {
+                actions.Add(new LlmAction { Type = LlmActionType.Open, Name = m.Groups[1].Value.Trim() });
+            }
+
+            if (System.Text.RegularExpressions.Regex.IsMatch(text, @"\[action:see\]"))
+            {
+                actions.Add(new LlmAction { Type = LlmActionType.See });
+            }
+
             return actions;
         }
     }
@@ -659,7 +674,9 @@ namespace VPet.Plugin.SmartLolis
     {
         Start,
         Stop,
-        Draw
+        Draw,
+        Open,
+        See
     }
 
     public class LlmAction

@@ -333,6 +333,49 @@
             </Setter>
         </Style>
 
+        <Style x:Key="BlueModeToggleStyle" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="SwitchTrack"
+                                Width="46"
+                                Height="24"
+                                CornerRadius="12"
+                                Background="#DDF1FF"
+                                BorderBrush="#59B7EA"
+                                BorderThickness="1"
+                                VerticalAlignment="Center">
+                            <Grid>
+                                <Border x:Name="SwitchKnob"
+                                        Width="18"
+                                        Height="18"
+                                        CornerRadius="9"
+                                        Background="#FFFFFF"
+                                        HorizontalAlignment="Left"
+                                        Margin="3,0,0,0"
+                                        VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="SwitchTrack" Property="Background" Value="#DDF1FF" />
+                                <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="#59B7EA" />
+                                <Setter TargetName="SwitchKnob" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="SwitchKnob" Property="Margin" Value="0,0,3,0" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="SwitchTrack" Property="Opacity" Value="0.95" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="SwitchTrack" Property="Opacity" Value="0.45" />
+                                <Setter TargetName="SwitchKnob" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="CalendarButtonBaseStyle" TargetType="Button">
             <Setter Property="Width" Value="131" />
             <Setter Property="Height" Value="38" />
@@ -1014,7 +1057,10 @@
                             <StackPanel Orientation="Horizontal">
                                 <CheckBox x:Name="chkVision" Content="Enable vision" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
                                 <CheckBox x:Name="chkImageGen" Content="Image generation" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                                 <CheckBox x:Name="chkNarrator" Content="Narrator mode" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                                <CheckBox x:Name="chkPcControl" Content="Jarvis mode" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
                             </StackPanel>
                         </StackPanel>
                         <Border Background="#F4FAFE"
@@ -1087,6 +1133,19 @@
                                            FontSize="12"
                                            Margin="0,4,0,0"
                                             TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="txtVisionManualLabel" Text="Manual screenshots"
+                                               Foreground="{StaticResource TextBrush}"
+                                               FontFamily="Bahnschrift"
+                                               FontSize="12"
+                                               VerticalAlignment="Center" />
+                                    <CheckBox x:Name="chkVisionAuto" Style="{StaticResource BlueModeToggleStyle}" Margin="10,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="txtVisionAutoLabel" Text="Automatic by context/need"
+                                               Foreground="{StaticResource TextBrush}"
+                                               FontFamily="Bahnschrift"
+                                               FontSize="12"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                         <Border Background="#F4FAFE"

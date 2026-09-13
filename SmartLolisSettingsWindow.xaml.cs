@@ -233,6 +233,7 @@ namespace VPet.Plugin.SmartLolis
             chkTts.IsChecked = s.EnableTts;
             chkCommandMode.IsChecked = s.EnableCommandMode;
             chkVision.IsChecked = s.EnableVision;
+            chkVisionAuto.IsChecked = s.VisionAutoMode;
             chkSelfManagement.IsChecked = s.EnableSelfManagement;
             chkImageGen.IsChecked = s.EnableImageGeneration;
             SelectImageGenProvider(string.IsNullOrWhiteSpace(s.ImageGenProvider) ? "LLM" : s.ImageGenProvider);
@@ -250,6 +251,7 @@ namespace VPet.Plugin.SmartLolis
             sldTtsVolume.Value = s.TtsVolume;
             txtTtsVolumeValue.Text = s.TtsVolume.ToString();
             chkNarrator.IsChecked = s.EnableNarrator;
+            chkPcControl.IsChecked = s.EnablePcControl;
             cmbNarratorVoice.Text = s.NarratorVoiceId ?? string.Empty;
             UpdateMemoryCompressionVisibility();
             UpdateInitiativeVisibility();
@@ -372,8 +374,10 @@ namespace VPet.Plugin.SmartLolis
             s.NarratorVoiceId = cmbNarratorVoice.Text;
             s.EnableCommandMode = chkCommandMode.IsChecked ?? true;
             s.EnableVision = chkVision.IsChecked ?? true;
+            s.VisionAutoMode = chkVisionAuto.IsChecked ?? false;
             s.EnableSelfManagement = chkSelfManagement.IsChecked ?? false;
             s.EnableImageGeneration = chkImageGen.IsChecked ?? false;
+            s.EnablePcControl = chkPcControl.IsChecked ?? false;
             s.ImageGenProvider = _currentImageGenProvider;
             s.ImageGenApiUrl = txtImageGenApiUrl.Text;
             s.SetImageGenApiKey(GetImageGenPasswordText());
@@ -520,8 +524,10 @@ namespace VPet.Plugin.SmartLolis
             s.NarratorVoiceId = cmbNarratorVoice.Text;
             s.EnableCommandMode = chkCommandMode.IsChecked ?? true;
             s.EnableVision = chkVision.IsChecked ?? true;
+            s.VisionAutoMode = chkVisionAuto.IsChecked ?? false;
             s.EnableSelfManagement = chkSelfManagement.IsChecked ?? false;
             s.EnableImageGeneration = chkImageGen.IsChecked ?? false;
+            s.EnablePcControl = chkPcControl.IsChecked ?? false;
             s.ImageGenProvider = _currentImageGenProvider;
             s.ImageGenApiUrl = txtImageGenApiUrl.Text;
             s.SetImageGenApiKey(GetImageGenPasswordText());
@@ -1365,6 +1371,8 @@ namespace VPet.Plugin.SmartLolis
             chkSelfManagement.ToolTip = text["self_management_toggle_tooltip"];
             chkImageGen.Content = text["image_gen_toggle"];
             chkImageGen.ToolTip = text["image_gen_toggle_tooltip"];
+            chkPcControl.Content = text["jarvis_toggle"];
+            chkPcControl.ToolTip = text["jarvis_toggle_tooltip"];
             txtImageGenTitle.Text = text["image_gen_title"];
             txtImageGenHint.Text = text["image_gen_hint"];
             txtImageGenProviderLabel.Text = text["image_gen_provider_label"];
@@ -1394,6 +1402,8 @@ namespace VPet.Plugin.SmartLolis
             txtVisionHint.Text = text["vision_hint"];
             txtVisionTriggerTitle.Text = text["vision_trigger_title"];
             txtVisionTriggerWords.Text = text["vision_trigger_words"];
+            txtVisionManualLabel.Text = text["vision_manual_label"];
+            txtVisionAutoLabel.Text = text["vision_auto_label"];
             txtCommandExample1.Text = text["command_example_1"];
             txtCommandExample2.Text = text["command_example_2"];
             txtCommandExample3.Text = text["command_example_3"];
@@ -1490,6 +1500,8 @@ namespace VPet.Plugin.SmartLolis
             ["self_management_toggle_tooltip"] = "Позволяет LLM самостоятельно запускать и останавливать занятия питомца в зависимости от контекста разговора.",
             ["image_gen_toggle"] = "Генерация картинок",
             ["image_gen_toggle_tooltip"] = "Позволяет LLM рисовать картинки по запросу. Использует API-ключ текущего LLM-провайдера.",
+            ["jarvis_toggle"] = "Режим Джарвиса",
+            ["jarvis_toggle_tooltip"] = "Управление компьютером: питомец открывает сайты и запускает установленные программы по просьбе — «открой ютуб», «запусти фотошоп», «open github».",
             ["image_gen_title"] = "ГЕНЕРАЦИЯ КАРТИНОК",
             ["image_gen_hint"] = "Выберите провайдера генерации. LLM — использует текущий LLM-провайдер. Требуется модель с поддержкой генерации.",
             ["image_gen_provider_label"] = "Провайдер",
@@ -1503,6 +1515,8 @@ namespace VPet.Plugin.SmartLolis
             ["vision_title"] = "СКРИНШОТЫ",
             ["vision_hint"] = "Требуется модель с поддержкой vision, способная обрабатывать изображения.",
             ["vision_trigger_title"] = "Слова-триггеры:",
+            ["vision_manual_label"] = "Ручные скриншоты",
+            ["vision_auto_label"] = "Автоматика по контексту/надобности",
             ["vision_trigger_words"] = "скриншот, сделай скриншот, опиши что видишь, что на экране / screenshot, describe what you see, what's on screen / 截图, 截屏",
             ["vision_confirm_message"] = "Скриншоты экрана отправляются выбранному LLM-провайдеру в настройках. Разработчик мода не несёт ответственности за обработку изображений сторонними сервисами. Принимая, вы берёте ответственность на себя.",
             ["voice_input_toggle"] = "Кнопка голосового ввода",
@@ -1614,6 +1628,8 @@ namespace VPet.Plugin.SmartLolis
             ["self_management_toggle_tooltip"] = "Lets the LLM start and stop pet activities on its own based on conversation context.",
             ["image_gen_toggle"] = "Image generation",
             ["image_gen_toggle_tooltip"] = "Lets the LLM draw images on request. Uses the current LLM provider's API key.",
+            ["jarvis_toggle"] = "Jarvis mode",
+            ["jarvis_toggle_tooltip"] = "Computer control: the pet opens websites and launches installed programs when asked — 'open youtube', 'run photoshop', 'открой ютуб'.",
             ["image_gen_title"] = "IMAGE GENERATION",
             ["image_gen_hint"] = "Choose an image generation provider. LLM uses the current LLM provider. Requires a model that supports image generation.",
             ["image_gen_provider_label"] = "Provider",
@@ -1627,6 +1643,8 @@ namespace VPet.Plugin.SmartLolis
             ["vision_title"] = "SCREENSHOTS",
             ["vision_hint"] = "Requires a vision-capable model that can process images.",
             ["vision_trigger_title"] = "Trigger words:",
+            ["vision_manual_label"] = "Manual screenshots",
+            ["vision_auto_label"] = "Automatic by context/need",
             ["vision_trigger_words"] = "screenshot, describe what you see, what's on screen / скриншот, опиши что видишь, что на экране / 截图, 截屏",
             ["vision_confirm_message"] = "Screenshots are sent to the LLM provider selected in settings. The mod developer is not responsible for how third-party services process uploaded images. By accepting, you assume all responsibility.",
             ["voice_input_toggle"] = "Enable voice input button",
@@ -1738,6 +1756,8 @@ namespace VPet.Plugin.SmartLolis
             ["self_management_toggle_tooltip"] = "让 LLM 根据对话内容自主启动或停止宠物活动。",
             ["image_gen_toggle"] = "图片生成",
             ["image_gen_toggle_tooltip"] = "让 LLM 按要求画画。使用当前 LLM 提供商的 API 密钥。",
+            ["jarvis_toggle"] = "贾维斯模式",
+            ["jarvis_toggle_tooltip"] = "电脑控制：宠物可以按请求打开网站和启动已安装的程序——「打开 youtube」「启动 photoshop」「открой ютуб」。",
             ["image_gen_title"] = "图片生成",
             ["image_gen_hint"] = "选择图片生成提供商。LLM 使用当前 LLM 提供商。需要支持图片生成的模型。",
             ["image_gen_provider_label"] = "提供商",
@@ -1751,6 +1771,8 @@ namespace VPet.Plugin.SmartLolis
             ["vision_title"] = "截图",
             ["vision_hint"] = "需要支持 vision 的模型才能处理图片。",
             ["vision_trigger_title"] = "触发词：",
+            ["vision_manual_label"] = "手动截图",
+            ["vision_auto_label"] = "按需自动查看",
             ["vision_trigger_words"] = "截图, 截屏 / screenshot, describe what you see / скриншот, опиши что видишь",
             ["vision_confirm_message"] = "截图将发送到设置中选定的 LLM 提供商。模组开发者不对第三方服务处理上传图片的方式负责。接受即表示您承担所有责任。",
             ["voice_input_toggle"] = "启用语音输入按钮",
@@ -1966,6 +1988,8 @@ namespace VPet.Plugin.SmartLolis
             chkTts.Unchecked += AnyChange;
             chkNarrator.Checked += AnyChange;
             chkNarrator.Unchecked += AnyChange;
+            chkPcControl.Checked += AnyChange;
+            chkPcControl.Unchecked += AnyChange;
             cmbNarratorVoice.SelectionChanged += AnyChange;
             cmbNarratorVoice.KeyUp += AnyChange;
             chkStreaming.Checked += AnyChange;
@@ -1974,6 +1998,8 @@ namespace VPet.Plugin.SmartLolis
             chkCommandMode.Unchecked += AnyChange;
             chkVision.Checked += ChkVision_Checked;
             chkVision.Unchecked += AnyChange;
+            chkVisionAuto.Checked += AnyChange;
+            chkVisionAuto.Unchecked += AnyChange;
             chkSelfManagement.Checked += AnyChange;
             chkSelfManagement.Unchecked += AnyChange;
             chkImageGen.Checked += AnyChange;
@@ -2146,9 +2172,11 @@ namespace VPet.Plugin.SmartLolis
             dirty |= (chkStreaming.IsChecked ?? true) != sn.EnableStreaming;
             dirty |= (chkTts.IsChecked ?? true) != sn.EnableTts;
             dirty |= (chkNarrator.IsChecked ?? false) != sn.EnableNarrator;
+            dirty |= (chkPcControl.IsChecked ?? false) != sn.EnablePcControl;
             dirty |= !string.Equals(cmbNarratorVoice.Text ?? "", sn.NarratorVoiceId ?? "");
             dirty |= (chkCommandMode.IsChecked ?? true) != sn.EnableCommandMode;
             dirty |= (chkVision.IsChecked ?? true) != sn.EnableVision;
+            dirty |= (chkVisionAuto.IsChecked ?? false) != sn.VisionAutoMode;
             dirty |= (chkSelfManagement.IsChecked ?? false) != sn.EnableSelfManagement;
             dirty |= (chkImageGen.IsChecked ?? false) != sn.EnableImageGeneration;
             dirty |= !string.Equals(_currentImageGenProvider ?? "", sn.ImageGenProvider ?? "");

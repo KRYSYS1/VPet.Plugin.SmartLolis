@@ -27,6 +27,7 @@ namespace VPet.Plugin.SmartLolis
         private PendingActivitySelection _pendingSelection;
         private PendingItemSelection _pendingItemSelection;
         private SmartLolisScreenshotOverlay _screenshotOverlay;
+        private string _lastUserText = "";
         private bool _llmStartedActivity;
         private bool _isStartingVoiceInput;
         private bool _voiceSessionActive;
@@ -59,6 +60,8 @@ namespace VPet.Plugin.SmartLolis
         {
             if (string.IsNullOrWhiteSpace(content))
                 return;
+
+            _lastUserText = content;
 
             if (TryHandleScreenshotCommand(content))
                 return;
@@ -617,6 +620,98 @@ namespace VPet.Plugin.SmartLolis
             });
         }
 
+        private bool _autoSeeBusy;
+
+        private void ExecuteAutoScreenshot()
+        {
+            if (_autoSeeBusy)
+                return;
+            _autoSeeBusy = true;
+
+            Task.Run(async () =>
+            {
+                try
+                {
+                    string imageBase64 = CaptureFullScreenPngBase64();
+                    if (string.IsNullOrEmpty(imageBase64))
+                    {
+                        SpeakLocalResponse(_plugin.PluginSettings.UiLanguage switch
+                        {
+                            "ru" => "Не получилось заглянуть в экран.",
+                            "zh" => "我无法查看屏幕了。",
+                            _ => "I couldn't take a look at the screen."
+                        });
+                        return;
+                    }
+
+                    string request = _lastUserText;
+                    string userMessage = _plugin.PluginSettings.UiLanguage switch
+                    {
+                        "ru" => $"Вот снимок экрана по твоей просьбе. Запрос пользователя был: \"{request}\". Ответь на него по тому, что видно на снимке — кратко и в своём стиле.",
+                        "zh" => $"这是你请求的屏幕截图。用户的请求是：「{request}」。请根据截图中看到的内容回答，简短并保持你的风格。",
+                        _ => $"Here is the screen capture you asked for. The user's request was: \"{request}\". Answer it based on what you can see in the capture — briefly and in your style."
+                    };
+
+                    if (_plugin.PluginSettings.EnableStreaming)
+                    {
+                        var streamingSay = new SayInfoWithStream();
+                        Dispatcher.Invoke(() => DisplayThinkToSayRnd(streamingSay));
+
+                        string fullResponse = await _plugin.LlmService.SendMessageWithImageAsync(userMessage, imageBase64, delta =>
+                        {
+                            string clean = SmartLolisService.StripActionTags(delta);
+                            if (!string.IsNullOrWhiteSpace(clean))
+                                streamingSay.UpdateText(clean);
+                        });
+                        string finalClean = SmartLolisService.StripActionTags(fullResponse);
+                        if (!string.IsNullOrWhiteSpace(finalClean) && finalClean != fullResponse)
+                            streamingSay.UpdateAllText(finalClean);
+                        streamingSay.FinishGenerate();
+                    }
+                    else
+                    {
+                        string response = await _plugin.LlmService.SendMessageWithImageAsync(userMessage, imageBase64);
+                        string cleanResponse = SmartLolisService.StripActionTags(response);
+                        DisplayThinkToSayRnd(string.IsNullOrWhiteSpace(cleanResponse) ? "(No response)" : cleanResponse);
+                    }
+
+                    SmartLolisLog.Info("Jarvis vision: automatic screen look completed.");
+                }
+                catch (Exception ex)
+                {
+                    SmartLolisLog.Error("Jarvis vision: automatic screen look failed.", ex);
+                    DisplayThinkToSayRnd("Smart Lolis vision request failed\n" + ex.Message);
+                }
+                finally
+                {
+                    _autoSeeBusy = false;
+                }
+            });
+        }
+
+        private static string CaptureFullScreenPngBase64()
+        {
+            try
+            {
+                var vs = System.Windows.Forms.SystemInformation.VirtualScreen;
+                using var bmp = new System.Drawing.Bitmap(vs.Width, vs.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var g = System.Drawing.Graphics.FromImage(bmp))
+                {
+                    g.CopyFromScreen(vs.Left, vs.Top, 0, 0,
+                        new System.Drawing.Size(vs.Width, vs.Height),
+                        System.Drawing.CopyPixelOperation.SourceCopy);
+                }
+                using var ms = new System.IO.MemoryStream();
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                return System.Convert.ToBase64String(ms.ToArray());
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("Jarvis vision full-screen capture failed.", ex);
+                return null;
+            }
+        }
+
         private bool TryHandleCommandMode(string content)
         {
             if (_pendingSelection != null)
@@ -931,6 +1026,22 @@ namespace VPet.Plugin.SmartLolis
                             StartLlmActivity(drawWork);
                     }
                     ExecuteDrawAction(action.Name);
+                    continue;
+                }
+
+                if (action.Type == LlmActionType.Open)
+                {
+                    if (!_plugin.PluginSettings.EnablePcControl)
+                        continue;
+                    SmartLolisPcControl.TryOpen(action.Name);
+                    continue;
+                }
+
+                if (action.Type == LlmActionType.See)
+                {
+                    if (!_plugin.PluginSettings.EnableVision || !_plugin.PluginSettings.VisionAutoMode)
+                        continue;
+                    ExecuteAutoScreenshot();
                     continue;
                 }
 

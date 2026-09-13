@@ -62,8 +62,10 @@ namespace VPet.Plugin.SmartLolis
         public bool EnableInitiative { get; set; } = false;
         public int InitiativeIntervalMinutes { get; set; } = 30;
         public bool EnableVision { get; set; } = false;
+        public bool VisionAutoMode { get; set; } = false;
         public bool EnableSelfManagement { get; set; } = false;
         public bool EnableImageGeneration { get; set; } = false;
+        public bool EnablePcControl { get; set; } = false;
         public string ImageGenProvider { get; set; } = "LLM";
         public string ImageGenApiUrl { get; set; } = "";
         public Dictionary<string, string> ImageGenApiKeys { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

@@ -196,6 +196,10 @@ namespace VPet.Plugin.SmartLolis
             PluginSettings.NarratorVoiceId = fresh.NarratorVoiceId;
             PluginSettings.EnableCommandMode = fresh.EnableCommandMode;
             PluginSettings.EnableVision = fresh.EnableVision;
+            PluginSettings.VisionAutoMode = fresh.VisionAutoMode;
+            PluginSettings.EnableSelfManagement = fresh.EnableSelfManagement;
+            PluginSettings.EnableImageGeneration = fresh.EnableImageGeneration;
+            PluginSettings.EnablePcControl = fresh.EnablePcControl;
             PluginSettings.EnableVoiceInputButton = fresh.EnableVoiceInputButton;
             PluginSettings.EnableAutoMemoryCompression = fresh.EnableAutoMemoryCompression;
             PluginSettings.MemoryCompressionThreshold = fresh.MemoryCompressionThreshold;
