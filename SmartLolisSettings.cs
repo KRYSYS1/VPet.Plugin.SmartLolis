@@ -218,6 +218,12 @@ namespace VPet.Plugin.SmartLolis
             return LlmProviderConfigs["Groq"];
         }
 
+        public bool RequiresLlmApiKey()
+        {
+            return !string.Equals(LlmProvider, "Ollama", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(LlmProvider, "LM Studio", StringComparison.OrdinalIgnoreCase);
+        }
+
         public string GetImageGenApiUrl()
         {
             EnsureDefaults();

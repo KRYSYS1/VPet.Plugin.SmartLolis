@@ -50,7 +50,8 @@ namespace VPet.Plugin.SmartLolis
 
             var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
             request.Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            if (!string.IsNullOrWhiteSpace(apiKey))
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
             return request;
         }
 

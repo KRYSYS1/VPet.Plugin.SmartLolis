@@ -78,7 +78,7 @@ namespace VPet.Plugin.SmartLolis
             }
 
             var llmConfig = _plugin.PluginSettings.GetActiveLlmConfig();
-            if (string.IsNullOrWhiteSpace(llmConfig.ApiKey))
+            if (_plugin.PluginSettings.RequiresLlmApiKey() && string.IsNullOrWhiteSpace(llmConfig.ApiKey))
             {
                 DisplayThinkToSayRnd($"Set your {_plugin.PluginSettings.LlmProvider ?? "LLM"} API key in Smart Lolis Settings first.");
                 return;
@@ -520,7 +520,7 @@ namespace VPet.Plugin.SmartLolis
             }
 
             var llmConfig = _plugin.PluginSettings.GetActiveLlmConfig();
-            if (string.IsNullOrWhiteSpace(llmConfig.ApiKey))
+            if (_plugin.PluginSettings.RequiresLlmApiKey() && string.IsNullOrWhiteSpace(llmConfig.ApiKey))
             {
                 SpeakLocalResponse($"Set your {_plugin.PluginSettings.LlmProvider ?? "LLM"} API key in Smart Lolis Settings first.");
                 return;

@@ -289,7 +289,7 @@ namespace VPet.Plugin.SmartLolis
                 return;
 
             var llmConfig = PluginSettings.GetActiveLlmConfig();
-            if (string.IsNullOrWhiteSpace(llmConfig.ApiKey))
+            if (PluginSettings.RequiresLlmApiKey() && string.IsNullOrWhiteSpace(llmConfig.ApiKey))
                 return;
 
             try
