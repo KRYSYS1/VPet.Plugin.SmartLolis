@@ -86,6 +86,13 @@ namespace VPet.Plugin.SmartLolis
             _settingsWindow.Show();
         }
 
+        public void OpenCodingEditor(bool project)
+        {
+            if (!PluginSettings.EnableCoding)
+                throw new InvalidOperationException(PluginSettings.UiLanguage switch { "ru" => "Режим программиста выключен.", "zh" => "编程模式已关闭。", _ => "Programmer mode is disabled." });
+            SmartLolisVsCode.Open(project ? PluginSettings.CodingProjectFolder : null, PluginSettings.UiLanguage);
+        }
+
         public void ShowChatHistoryWindow(string uiLanguage)
         {
             if (_chatHistoryWindow != null)
@@ -178,6 +185,9 @@ namespace VPet.Plugin.SmartLolis
             PluginSettings.FishAudioApiKey = fresh.FishAudioApiKey;
             PluginSettings.FishAudioModel = fresh.FishAudioModel;
             PluginSettings.FishAudioVoiceId = fresh.FishAudioVoiceId;
+            PluginSettings.FishRegionalVoices = fresh.FishRegionalVoices;
+            PluginSettings.FishVoiceLanguage = fresh.FishVoiceLanguage;
+            PluginSettings.ShowProviderIcons = fresh.ShowProviderIcons;
             PluginSettings.OpenAiTtsApiKey = fresh.OpenAiTtsApiKey;
             PluginSettings.OpenAiTtsModel = fresh.OpenAiTtsModel;
             PluginSettings.OpenAiTtsVoice = fresh.OpenAiTtsVoice;
@@ -200,6 +210,10 @@ namespace VPet.Plugin.SmartLolis
             PluginSettings.EnableSelfManagement = fresh.EnableSelfManagement;
             PluginSettings.EnableImageGeneration = fresh.EnableImageGeneration;
             PluginSettings.EnablePcControl = fresh.EnablePcControl;
+            PluginSettings.EnableCoding = fresh.EnableCoding;
+            PluginSettings.CodingProjectFolder = fresh.CodingProjectFolder;
+            PluginSettings.CodingActivityName = fresh.CodingActivityName;
+            PluginSettings.EnableCodingActivity = fresh.EnableCodingActivity;
             PluginSettings.EnableVoiceInputButton = fresh.EnableVoiceInputButton;
             PluginSettings.EnableAutoMemoryCompression = fresh.EnableAutoMemoryCompression;
             PluginSettings.MemoryCompressionThreshold = fresh.MemoryCompressionThreshold;
@@ -356,6 +370,7 @@ namespace VPet.Plugin.SmartLolis
 
         private void OnWorkStarted(GraphHelper.Work work)
         {
+            TalkBoxInstance?.CodingActivityChanged();
             try
             {
                 if (work != null)

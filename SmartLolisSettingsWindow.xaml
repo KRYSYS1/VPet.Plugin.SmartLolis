@@ -596,6 +596,10 @@
                                 <ComboBoxItem Content="English" Tag="en" />
                                 <ComboBoxItem Content="中文" Tag="zh" />
                             </ComboBox>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <CheckBox x:Name="chkProviderIcons" Style="{StaticResource BlueToggleStyle}" Margin="0,0,8,0" />
+                                <TextBlock x:Name="txtProviderIconsLabel" Text="Icons" VerticalAlignment="Center" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -704,7 +708,8 @@
                                 </Grid.ColumnDefinitions>
                                 <Grid Grid.Column="0">
                                     <ComboBox x:Name="cmbLlmModel" IsEditable="True" />
-                                    <TextBox x:Name="txtLlmModelCustom" Visibility="Collapsed" />
+                                    <TextBox x:Name="txtLlmModelCustom" VerticalContentAlignment="Center" Visibility="Collapsed" />
+                                    <Image x:Name="imgLlmModelBrand" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0" IsHitTestVisible="False" Visibility="Collapsed" />
                                     <Button x:Name="btnFetchModels" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,2" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnFetchModels_Click" Cursor="Hand" ToolTip="Models">
                                         <Path Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="14" Height="14" Data="M 11,4 A 7,7 0 1,0 11,18 A 7,7 0 1,0 11,4 Z M 16.65,16.65 L 21,21" />
                                     </Button>
@@ -936,11 +941,14 @@
                                 <StackPanel Grid.Column="0">
                                     <TextBlock x:Name="txtFishAudioVoiceIdLabel" Margin="0,0,0,4" Text="Fish Audio Voice ID" Style="{StaticResource FieldLabelStyle}" />
                                     <Grid>
-                                        <ComboBox x:Name="cmbFishAudioVoiceId" IsEditable="True" IsTextSearchEnabled="True">
-                                            <ComboBoxItem Content="a3b3f0a9c49340bd8fa722d83c81cb08" />
-                                            <ComboBoxItem Content="5ac6fb7171ba419190700620738209d8" />
-                                            <ComboBoxItem Content="6717a74323274cb296ea9a0da654c977" />
+                                        <ComboBox x:Name="cmbFishAudioVoiceId" IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Tag" MaxDropDownHeight="350">
+                                            <ComboBoxItem Content="teto · a3b3f0a9c49340bd8fa722d83c81cb08" Tag="a3b3f0a9c49340bd8fa722d83c81cb08" />
+                                            <ComboBoxItem Content="Raiden Shogun · 5ac6fb7171ba419190700620738209d8" Tag="5ac6fb7171ba419190700620738209d8" />
+                                            <ComboBoxItem Content="Hatsune Miku · 6717a74323274cb296ea9a0da654c977" Tag="6717a74323274cb296ea9a0da654c977" />
                                         </ComboBox>
+                                        <Border x:Name="panelFishVoiceName" Background="{StaticResource InputBrush}" Margin="5,2,54,2" IsHitTestVisible="False" Visibility="Collapsed">
+                                            <TextBlock x:Name="txtFishVoiceName" Margin="5,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
+                                        </Border>
                                         <Button x:Name="btnFetchFishAudioVoices" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,2" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnFetchFishAudioVoices_Click" Cursor="Hand" ToolTip="Models">
                                             <Path Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="14" Height="14" Data="M 11,4 A 7,7 0 1,0 11,18 A 7,7 0 1,0 11,4 Z M 16.65,16.65 L 21,21" />
                                         </Button>
@@ -949,6 +957,25 @@
                                 <Button x:Name="btnGetFishAudioVoice" Grid.Column="1" Margin="8,18,0,0" Content="Get Voice" Style="{StaticResource AzureButtonStyle}" MinWidth="110" Width="Auto" Height="32" Padding="10,4" Click="BtnGetVoiceId_Click" Tag="Fish Audio" />
                             </Grid>
                             <TextBlock x:Name="txtFishAudioVoiceIdHint" Text="Voice/model ID from fish.audio/discovery. Presets: teto, Raiden Shogun, Hatsune Miku (female voices). Leave empty for the default voice." Style="{StaticResource HintStyle}" />
+                            <WrapPanel Margin="0,8,0,0">
+                                <TextBlock x:Name="txtFishGlobal" Text="Worldwide voices" VerticalAlignment="Center" />
+                                <CheckBox x:Name="chkFishRegional" Style="{StaticResource BlueModeToggleStyle}" Margin="8,0" />
+                                <TextBlock x:Name="txtFishRegional" Text="UI language" VerticalAlignment="Center" />
+                                <ComboBox x:Name="cmbFishLanguage" Width="160" Height="32" Margin="8,0,0,0" IsEnabled="{Binding IsChecked, ElementName=chkFishRegional}">
+                                    <ComboBoxItem x:Name="itemFishLanguageAuto" Content="Auto (Windows)" Tag="auto" />
+                                    <ComboBoxItem Content="Русский (ru)" Tag="ru" />
+                                    <ComboBoxItem Content="English (en)" Tag="en" />
+                                    <ComboBoxItem Content="日本語 (ja)" Tag="ja" />
+                                    <ComboBoxItem Content="中文 (zh)" Tag="zh" />
+                                    <ComboBoxItem Content="한국어 (ko)" Tag="ko" />
+                                    <ComboBoxItem Content="Deutsch (de)" Tag="de" />
+                                    <ComboBoxItem Content="Français (fr)" Tag="fr" />
+                                    <ComboBoxItem Content="Español (es)" Tag="es" />
+                                    <ComboBoxItem Content="Português (pt)" Tag="pt" />
+                                </ComboBox>
+                                <Button x:Name="btnFishMore" Content="More" Click="BtnFishMore_Click" Style="{StaticResource AzureButtonStyle}" Margin="12,0,0,0" Padding="10,4" IsEnabled="False" />
+                            </WrapPanel>
+                            <TextBlock x:Name="txtFishCatalogStatus" TextWrapping="Wrap" Style="{StaticResource HintStyle}" />
                         </StackPanel>
 
                         <StackPanel x:Name="panelOpenAiTts" Visibility="Collapsed">
@@ -1045,8 +1072,8 @@
 
                         <StackPanel Margin="0,2,0,14">
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                <CheckBox x:Name="chkCommandMode" Content="Enable command mode" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
                                 <CheckBox x:Name="chkStreaming" Content="Enable streaming reply" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                                <CheckBox x:Name="chkCommandMode" Content="Enable command mode" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
                                 <CheckBox x:Name="chkVoiceInputButton" Content="Enable voice input button" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
@@ -1061,8 +1088,43 @@
                             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                                 <CheckBox x:Name="chkNarrator" Content="Narrator mode" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
                                 <CheckBox x:Name="chkPcControl" Content="Jarvis mode" ToolTip="" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
+                                <CheckBox x:Name="chkCoding" Content="Vibe coding" ToolTipService.InitialShowDelay="0" ToolTipService.ShowDuration="10000" />
                             </StackPanel>
                         </StackPanel>
+                        <Border x:Name="panelCodingSettings" Background="#F4FAFE" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,-4,0,12">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsChecked, ElementName=chkCoding}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8" LastChildFill="True">
+                                    <TextBlock x:Name="txtCodingTitle" Text="VIBE CODING" Foreground="{StaticResource HeadBrush}" FontFamily="Bahnschrift SemiBold" FontSize="13" VerticalAlignment="Center" DockPanel.Dock="Left" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <TextBlock x:Name="txtCodingActivityLabel" Text="Activity during development" Style="{StaticResource FieldLabelStyle}" Margin="12,0,8,0" VerticalAlignment="Center" />
+                                        <CheckBox x:Name="chkCodingActivity" Style="{StaticResource BlueToggleStyle}" Margin="0" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="btnCodingProject" Content="Open project..." Click="BtnCodingProject_Click" Style="{StaticResource AzureButtonStyle}" MinWidth="80" Width="Auto" Height="32" Padding="10,4" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+                                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                        <ComboBox x:Name="cmbCodingActivity" MinWidth="160" MaxWidth="280" Height="32" HorizontalAlignment="Left" IsEnabled="{Binding IsChecked, ElementName=chkCodingActivity}" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock x:Name="txtCodingFolderLabel" Text="Selected project" Style="{StaticResource FieldLabelStyle}" Margin="0,8,0,4" />
+                                <TextBox x:Name="txtCodingFolder" IsReadOnly="True" />
+                                <TextBlock x:Name="txtCodingHint" Text="Requires VS Code and the Kilo Code extension installed in it." Style="{StaticResource HintStyle}" />
+                            </StackPanel>
+                        </Border>
                         <Border Background="#F4FAFE"
                                 BorderBrush="{StaticResource BorderBrush}"
                                 BorderThickness="1"
@@ -1088,7 +1150,12 @@
                                 <TextBlock x:Name="txtNarratorVoiceLabel" Text="Narrator voice"
                                            Margin="0,8,0,4"
                                            Style="{StaticResource FieldLabelStyle}" />
-                                <ComboBox x:Name="cmbNarratorVoice" IsEditable="True" IsTextSearchEnabled="True" />
+                                <Grid>
+                                    <ComboBox x:Name="cmbNarratorVoice" IsEditable="True" IsTextSearchEnabled="True" />
+                                    <Border x:Name="panelNarratorVoiceName" Background="{StaticResource InputBrush}" Margin="5,2,36,2" IsHitTestVisible="False" Visibility="Collapsed">
+                                        <TextBlock x:Name="txtNarratorVoiceName" Margin="5,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
+                                    </Border>
+                                </Grid>
                                 <TextBlock x:Name="txtNarratorVoiceHint" Text="A voice from the current TTS provider. Leave empty to skip voicing narration."
                                            Style="{StaticResource HintStyle}" />
                             </StackPanel>
@@ -1221,7 +1288,8 @@
                                         </Grid.ColumnDefinitions>
                                         <Grid Grid.Column="0">
                                             <ComboBox x:Name="cmbImageGenModel" IsEditable="True" Height="36" />
-                                            <TextBox x:Name="txtImageGenModelCustom" Height="36" Visibility="Collapsed" />
+                                            <TextBox x:Name="txtImageGenModelCustom" Height="36" VerticalContentAlignment="Center" Visibility="Collapsed" />
+                                            <Image x:Name="imgImageModelBrand" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0" IsHitTestVisible="False" Visibility="Collapsed" />
                                         </Grid>
                                         <Button x:Name="btnImageGenModelsList" Grid.Column="1" Margin="8,0,0,0" Content="Models" Style="{StaticResource AzureButtonStyle}" MinWidth="80" Width="Auto" Height="32" Padding="10,4" Click="BtnImageGenModelsList_Click" />
                                     </Grid>
@@ -1238,6 +1306,22 @@
                                 <TextBlock x:Name="txtImageGenStyleLabel" Text="Style prompt" Style="{StaticResource FieldLabelStyle}" Margin="0,12,0,4" />
                                 <TextBox x:Name="txtImageGenStyle" Text="" Height="60" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
                                 <TextBlock x:Name="txtImageGenStyleHint" Text="Optional. Appended to every image prompt. Example: cute anime style, watercolor, soft colors." Style="{StaticResource HintStyle}" />
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="panelJarvisSettings" Background="#F4FAFE" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,-4,0,12">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, ElementName=chkPcControl}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock x:Name="txtJarvisTitle" Text="JARVIS" Foreground="{StaticResource HeadBrush}" FontFamily="Bahnschrift SemiBold" FontSize="13" />
+                                <TextBlock x:Name="txtJarvisHint" Text="Open websites and installed programs on request." Style="{StaticResource HintStyle}" />
                             </StackPanel>
                         </Border>
                         <Border Background="#F4FAFE"

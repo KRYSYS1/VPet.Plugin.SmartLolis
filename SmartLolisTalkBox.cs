@@ -29,6 +29,9 @@ namespace VPet.Plugin.SmartLolis
         private SmartLolisScreenshotOverlay _screenshotOverlay;
         private string _lastUserText = "";
         private bool _llmStartedActivity;
+        private bool _codingBusy;
+        private bool _ownsCodingActivity;
+        internal void CodingActivityChanged() { _ownsCodingActivity = false; }
         private bool _isStartingVoiceInput;
         private bool _voiceSessionActive;
         private bool _voiceMonitorRunning;
@@ -1015,6 +1018,11 @@ namespace VPet.Plugin.SmartLolis
 
             foreach (var action in actions)
             {
+                if (action.Type == LlmActionType.Implement)
+                {
+                    if (_plugin.PluginSettings.EnableCoding) ExecuteCodingTask(_lastUserText);
+                    continue;
+                }
                 if (action.Type == LlmActionType.Draw)
                 {
                     if (!_plugin.PluginSettings.EnableImageGeneration)
@@ -1026,6 +1034,22 @@ namespace VPet.Plugin.SmartLolis
                             StartLlmActivity(drawWork);
                     }
                     ExecuteDrawAction(action.Name);
+                    continue;
+                }
+
+                if (action.Type == LlmActionType.Code || action.Type == LlmActionType.Project)
+                {
+                    if (!_plugin.PluginSettings.EnableCoding) continue;
+                    try
+                    {
+                        _plugin.OpenCodingEditor(action.Type == LlmActionType.Project);
+                        SpeakLocalResponse(_plugin.PluginSettings.UiLanguage switch { "ru" => "Открываю VS Code.", "zh" => "正在打开 VS Code。", _ => "Opening VS Code." });
+                    }
+                    catch (Exception ex)
+                    {
+                        SmartLolisLog.Error("VS Code launch failed.", ex);
+                        SpeakLocalResponse(ex.Message);
+                    }
                     continue;
                 }
 
@@ -1136,6 +1160,93 @@ namespace VPet.Plugin.SmartLolis
                             window.ShowError(ex.Message);
                     });
                 }
+            });
+        }
+
+        private void ExecuteCodingTask(string request)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                string T(string ru, string en, string zh) => _plugin.PluginSettings.UiLanguage == "ru" ? ru : _plugin.PluginSettings.UiLanguage == "zh" ? zh : en;
+                if (_codingBusy) { SpeakLocalResponse(T("Задание уже выполняется.", "A coding task is already running.", "编程任务正在运行。")); return; }
+                bool useActivity = _plugin.PluginSettings.EnableCodingActivity;
+                var work = _plugin.MW.Core.Graph.GraphConfig.Works.FirstOrDefault(w => w.Type == GraphHelper.Work.WorkType.Work && new[] { "copywrit", "копирайт", "文案" }.Any(k => ((w.Name ?? "") + " " + (w.NameTrans ?? "")).Contains(k, StringComparison.OrdinalIgnoreCase)));
+                if (!string.IsNullOrEmpty(_plugin.PluginSettings.CodingActivityName))
+                    work = _plugin.MW.Core.Graph.GraphConfig.Works.FirstOrDefault(w => w.Name == _plugin.PluginSettings.CodingActivityName);
+                try
+                {
+                    SmartLolisCodingTask.CheckFolder(_plugin.PluginSettings.CodingProjectFolder);
+                    if (SmartLolisCodingTask.FindCli() == null) throw new InvalidOperationException(T("Установи расширение Kilo Code.", "Install the Kilo Code extension.", "请安装 Kilo Code 扩展。"));
+                    var selected = _plugin.PluginSettings.GetActiveLlmConfig();
+                    var codingModel = new LlmProviderConfig { ApiUrl = selected.ApiUrl, ApiKey = selected.ApiKey, Model = selected.Model };
+                    SmartLolisCodingTask.BuildModelConfig(codingModel);
+                    if (useActivity && work == null) throw new InvalidOperationException(T("Выбранное занятие не найдено. Выбери занятие в настройках вайб-кодинга.", "Selected activity not found. Choose an activity in Vibe coding settings.", "未找到所选活动，请在编程设置中选择活动。"));
+                    if (useActivity && _plugin.MW.Main.State == Main.WorkingState.Work) throw new InvalidOperationException(T("Сначала заверши текущее занятие питомца.", "Finish the pet's current activity first.", "请先结束宠物当前的活动。"));
+                    var confirm = new SmartLolisConfirmDialog(null,
+                        T("Задание Kilo Code", "Kilo Code task", "Kilo Code 任务"),
+                        T("Создать новые файлы? Используется текущая модель Smart Lolis (нужна поддержка инструментов). Возможны расходы. Существующие файлы не меняются; команды запрещены.\n", "Create new files using the current Smart Lolis model (tool support required)? Usage may cost money. Existing files stay untouched; commands are denied.\n", "使用当前 Smart Lolis 模型创建新文件（需支持工具调用）？可能产生费用，不修改已有文件或执行命令。\n") + codingModel.Model + "\n" + _plugin.PluginSettings.CodingProjectFolder + "\n\n" + request,
+                        T("Создать", "Create", "创建"), T("Отмена", "Cancel", "取消"));
+                    if (confirm.ShowDialog() != true) return;
+                    string folder = _plugin.PluginSettings.CodingProjectFolder;
+                    _plugin.OpenCodingEditor(true);
+                    if (useActivity)
+                    {
+                        bool started = _plugin.MW.Main.StartWork(work.Double(_plugin.MW.Set["workmenu"].GetInt("double_" + work.Name, 1)));
+                        if (!started) throw new InvalidOperationException(T("Игра не разрешила начать выбранное занятие.", "The game did not allow the selected activity to start.", "游戏不允许开始所选活动。"));
+                    }
+                    _codingBusy = true;
+                    _ownsCodingActivity = useActivity;
+                    if (useActivity) _plugin.LlmService?.SetCurrentActivity((work.NameTrans ?? work.Name) + ": coding task");
+                    SpeakLocalResponse(useActivity
+                        ? T("Приступаю к занятию и создаю файлы.", "Starting my activity and creating the files.", "开始活动并创建文件。")
+                        : T("Приступаю к созданию файлов.", "Starting to create the files.", "开始创建文件。"));
+                    _ = Run();
+                    async Task Run()
+                    {
+                        string completion = null;
+                        try
+                        {
+                            using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(5));
+                            var files = await SmartLolisCodingTask.RunAsync(folder, request, codingModel, timeout.Token);
+                            try { SmartLolisVsCode.ShowFiles(folder, files); }
+                            catch (Exception editorError)
+                            {
+                                SmartLolisLog.Error("Files created, but could not open code tabs in VS Code.", editorError);
+                            }
+                            SmartLolisLog.Info("Coding task completed. Created files: " + string.Join(", ", files));
+                            completion = T("Готово! Файлы написаны, можешь посмотреть код в VS Code.", "Done! The files are ready. You can view the code in VS Code.", "完成啦！文件已写好，可以在 VS Code 中查看代码。");
+                        }
+                        catch (Exception ex)
+                        {
+                            SmartLolisLog.Error("Kilo coding task failed.", ex);
+                            completion = T("Не получилось закончить файлы. Подробности в журнале.", "I couldn't finish the files. Details are in the log.", "未能完成文件，详情请查看日志。");
+                        }
+                        finally
+                        {
+                            Dispatcher.Invoke(() =>
+                            {
+                                try
+                                {
+                                    if (_ownsCodingActivity && _plugin.MW.Main.State == Main.WorkingState.Work)
+                                    {
+                                        _plugin.MW.Main.WorkTimer.Stop(reason: WorkTimer.FinishWorkInfo.StopReason.MenualStop);
+                                        SmartLolisLog.Info("Coding task: Copywriting activity stopped.");
+                                    }
+                                    if (useActivity && _plugin.MW.Main.State != Main.WorkingState.Work) _plugin.LlmService?.ClearCurrentActivity();
+                                }
+                                catch (Exception stopError) { SmartLolisLog.Error("Could not finish coding activity.", stopError); }
+                                finally
+                                {
+                                    _ownsCodingActivity = false;
+                                    _codingBusy = false;
+                                    if (!string.IsNullOrWhiteSpace(completion))
+                                        Dispatcher.BeginInvoke(new Action(() => SpeakLocalResponse(completion)), System.Windows.Threading.DispatcherPriority.Background);
+                                }
+                            });
+                        }
+                    }
+                }
+                catch (Exception ex) { SpeakLocalResponse(ex.Message); }
             });
         }
 

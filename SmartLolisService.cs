@@ -520,6 +520,9 @@ namespace VPet.Plugin.SmartLolis
                 ? "\n\nNARRATOR MODE is ON: your spoken words must be plain text only. Short scene/action descriptions (what you do, how you react) must be wrapped in *asterisks* as separate stage directions, e.g. *Замирает от удивления*, *tilts head curiously*. Keep each narration 2-5 words, third person, and never put spoken dialogue inside asterisks. Narration is voiced by a different narrator voice, so don't read it aloud in your speech."
                 : "\n\nNever use *asterisks* or stage directions in your replies — output only plain spoken words.";
 
+            if (_settings.EnableCoding)
+                basePrompt += "\n\nPROGRAMMER MODE: when explicitly asked to create a NEW file or write code into a file, reply briefly with [action:implement]. Do not include source code in your reply: the original user request will be sent to Kilo CLI after user confirmation. The pet will do Copywriting while it creates new files in an isolated directory and imports them into the user-selected VS Code project. Existing files cannot be overwritten. Never claim completion before the task finishes. When asked just to open VS Code use [action:code]; to open the selected project use [action:project]. No arbitrary paths or terminal commands. No project file contents are sent automatically. Do not emit any other action tags alongside [action:implement].";
+
             string currentActivity;
             string recentAction;
             string compressedMemory;
@@ -629,7 +632,7 @@ namespace VPet.Plugin.SmartLolis
         {
             if (string.IsNullOrWhiteSpace(text))
                 return text;
-            return System.Text.RegularExpressions.Regex.Replace(text, @"\[action:start:[^\]]+\]|\[action:stop\]|\[action:draw:[^\]]+\]|\[action:open:[^\]]+\]|\[action:see\]", "").Trim();
+            return System.Text.RegularExpressions.Regex.Replace(text, @"\[action:start:[^\]]+\]|\[action:stop\]|\[action:draw:[^\]]+\]|\[action:open:[^\]]+\]|\[action:see\]|\[action:code\]|\[action:project\]|\[action:implement\]", "").Trim();
         }
 
         public static List<LlmAction> ExtractActions(string text)
@@ -637,6 +640,9 @@ namespace VPet.Plugin.SmartLolis
             var actions = new List<LlmAction>();
             if (string.IsNullOrWhiteSpace(text))
                 return actions;
+
+            if (text.Contains("[action:implement]"))
+                return new List<LlmAction> { new LlmAction { Type = LlmActionType.Implement } };
 
             var startMatches = System.Text.RegularExpressions.Regex.Matches(text, @"\[action:start:([^\]]+)\]");
             foreach (System.Text.RegularExpressions.Match m in startMatches)
@@ -666,6 +672,11 @@ namespace VPet.Plugin.SmartLolis
                 actions.Add(new LlmAction { Type = LlmActionType.See });
             }
 
+            if (text.Contains("[action:project]"))
+                actions.Add(new LlmAction { Type = LlmActionType.Project });
+            else if (text.Contains("[action:code]"))
+                actions.Add(new LlmAction { Type = LlmActionType.Code });
+
             return actions;
         }
     }
@@ -676,7 +687,10 @@ namespace VPet.Plugin.SmartLolis
         Stop,
         Draw,
         Open,
-        See
+        See,
+        Code,
+        Project,
+        Implement
     }
 
     public class LlmAction

@@ -53,6 +53,12 @@ namespace VPet.Plugin.SmartLolis
             }
         }
 
+        public async Task TestPetVoiceAsync(string text)
+        {
+            if (!_settings.EnableTts || string.IsNullOrWhiteSpace(text)) return;
+            await SpeakSegmentAsync(text, false);
+        }
+
         private async Task SpeakSegmentAsync(string text, bool narrator)
         {
             string provider = (_settings.TtsProvider ?? "ElevenLabs").Trim();

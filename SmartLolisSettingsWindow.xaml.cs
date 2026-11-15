@@ -151,12 +151,26 @@ namespace VPet.Plugin.SmartLolis
         public SmartLolisSettingsWindow(SmartLolisPlugin plugin)
         {
             InitializeComponent();
+            ArrangeBehaviorSettings();
             _plugin = plugin;
             InitProviderButtons();
             LoadLocalWindowsVoices();
             LoadSettings();
             TakeSnapshot();
             WireChangeTracking();
+            foreach (var field in new[] { txtLlmModelCustom, txtImageGenModelCustom, txtLlmApiUrl, txtImageGenApiUrl })
+                field.TextChanged += (_, _) => UpdateModelFieldIcons();
+            cmbLlmModel.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateModelFieldIcons()));
+            cmbImageGenModel.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateModelFieldIcons()));
+            Loaded += (_, _) => UpdateModelFieldIcons();
+            foreach (var voiceCombo in new[] { cmbFishAudioVoiceId, cmbNarratorVoice })
+            {
+                voiceCombo.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateVoiceNameOverlays()));
+                voiceCombo.GotKeyboardFocus += (_, _) => UpdateVoiceNameOverlays();
+                voiceCombo.LostKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(new Action(UpdateVoiceNameOverlays));
+                voiceCombo.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(new Action(UpdateVoiceNameOverlays));
+            }
+            Loaded += (_, _) => UpdateVoiceNameOverlays();
         }
 
         private void InitProviderButtons()
@@ -194,8 +208,12 @@ namespace VPet.Plugin.SmartLolis
             _imageGenProviderButtons.Add(btnImgProvCustom);
         }
 
+        private string _loadedCodingActivity = "";
+
         private void LoadSettings()
         {
+            SmartLolisBrandIcons.Enabled = _plugin.PluginSettings.ShowProviderIcons;
+            chkProviderIcons.IsChecked = _plugin.PluginSettings.ShowProviderIcons;
             var s = _plugin.PluginSettings;
             s.EnsureDefaults();
             SelectLlmProvider(string.IsNullOrWhiteSpace(s.LlmProvider) ? "Groq" : s.LlmProvider);
@@ -216,6 +234,11 @@ namespace VPet.Plugin.SmartLolis
             txtFishAudioApiKeyVisible.Text = s.FishAudioApiKey ?? string.Empty;
             cmbFishAudioModel.Text = s.FishAudioModel ?? string.Empty;
             cmbFishAudioVoiceId.Text = s.FishAudioVoiceId ?? string.Empty;
+            chkFishRegional.IsChecked = s.FishRegionalVoices;
+            cmbFishLanguage.SelectedIndex = 0;
+            foreach (ComboBoxItem languageItem in cmbFishLanguage.Items)
+                if (string.Equals(languageItem.Tag?.ToString(), s.FishVoiceLanguage, StringComparison.OrdinalIgnoreCase)) cmbFishLanguage.SelectedItem = languageItem;
+            foreach (ComboBoxItem item in cmbFishAudioVoiceId.Items) item.Tag ??= item.Content?.ToString();
             txtOpenAiTtsApiKey.Password = s.OpenAiTtsApiKey ?? string.Empty;
             txtOpenAiTtsApiKeyVisible.Text = s.OpenAiTtsApiKey ?? string.Empty;
             cmbOpenAiTtsModel.Text = string.IsNullOrWhiteSpace(s.OpenAiTtsModel) ? "tts-1" : s.OpenAiTtsModel;
@@ -252,6 +275,19 @@ namespace VPet.Plugin.SmartLolis
             txtTtsVolumeValue.Text = s.TtsVolume.ToString();
             chkNarrator.IsChecked = s.EnableNarrator;
             chkPcControl.IsChecked = s.EnablePcControl;
+            chkCoding.IsChecked = s.EnableCoding;
+            txtCodingFolder.Text = s.CodingProjectFolder ?? "";
+            chkCodingActivity.IsChecked = s.EnableCodingActivity;
+            cmbCodingActivity.Items.Clear();
+            foreach (var activity in _plugin.MW.Core.Graph.GraphConfig.Works)
+            {
+                var item = new ComboBoxItem { Content = activity.NameTrans ?? activity.Name, Tag = activity.Name };
+                cmbCodingActivity.Items.Add(item);
+                bool defaultActivity = string.IsNullOrEmpty(s.CodingActivityName) && activity.Type == VPet_Simulator.Core.GraphHelper.Work.WorkType.Work &&
+                    new[] { "copywrit", "копирайт", "文案" }.Any(k => ((activity.Name ?? "") + " " + (activity.NameTrans ?? "")).Contains(k, StringComparison.OrdinalIgnoreCase));
+                if (activity.Name == s.CodingActivityName || defaultActivity) cmbCodingActivity.SelectedItem = item;
+            }
+            _loadedCodingActivity = (cmbCodingActivity.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
             cmbNarratorVoice.Text = s.NarratorVoiceId ?? string.Empty;
             UpdateMemoryCompressionVisibility();
             UpdateInitiativeVisibility();
@@ -338,6 +374,7 @@ namespace VPet.Plugin.SmartLolis
             cmbLlmModel.Visibility = hasLlmModelPresets ? Visibility.Visible : Visibility.Collapsed;
             txtLlmModelCustom.Visibility = hasLlmModelPresets ? Visibility.Collapsed : Visibility.Visible;
             cmbLlmModel.Text = config.Model ?? "";
+            SmartLolisBrandIcons.DecorateModels(cmbLlmModel);
             txtLlmModelCustom.Text = config.Model ?? "";
         }
 
@@ -359,6 +396,9 @@ namespace VPet.Plugin.SmartLolis
             s.FishAudioApiKey = GetFishAudioPasswordText();
             s.FishAudioModel = cmbFishAudioModel.Text;
             s.FishAudioVoiceId = cmbFishAudioVoiceId.Text;
+            s.FishRegionalVoices = chkFishRegional.IsChecked ?? false;
+            s.FishVoiceLanguage = (cmbFishLanguage.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto";
+            s.ShowProviderIcons = chkProviderIcons.IsChecked ?? true;
             s.OpenAiTtsApiKey = GetOpenAiTtsPasswordText();
             s.OpenAiTtsModel = cmbOpenAiTtsModel.Text;
             s.OpenAiTtsVoice = cmbOpenAiTtsVoice.Text;
@@ -378,6 +418,10 @@ namespace VPet.Plugin.SmartLolis
             s.EnableSelfManagement = chkSelfManagement.IsChecked ?? false;
             s.EnableImageGeneration = chkImageGen.IsChecked ?? false;
             s.EnablePcControl = chkPcControl.IsChecked ?? false;
+            s.EnableCoding = chkCoding.IsChecked ?? false;
+            s.CodingProjectFolder = txtCodingFolder.Text;
+            s.CodingActivityName = (cmbCodingActivity.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
+            s.EnableCodingActivity = chkCodingActivity.IsChecked ?? true;
             s.ImageGenProvider = _currentImageGenProvider;
             s.ImageGenApiUrl = txtImageGenApiUrl.Text;
             s.SetImageGenApiKey(GetImageGenPasswordText());
@@ -467,6 +511,34 @@ namespace VPet.Plugin.SmartLolis
             _plugin.ShowLogWindow();
         }
 
+        private void ArrangeBehaviorSettings()
+        {
+            var host = (StackPanel)panelNarrator.Parent;
+            FrameworkElement Block(FrameworkElement element)
+            {
+                while (element.Parent is FrameworkElement parent && parent != host)
+                    element = parent;
+                return element;
+            }
+            // Mirror the toggle reading order, last toggle first; hidden panels keep their slot.
+            var blocks = new[] { panelCodingSettings, panelJarvisSettings, panelNarrator,
+                Block(txtImageGenTitle), Block(txtVisionTitle), Block(txtCommandModeTitle),
+                panelInitiative, panelMemoryCompression };
+            foreach (var block in blocks) host.Children.Remove(block);
+            int index = host.Children.IndexOf(txtMaxTokensLabel);
+            foreach (var block in blocks) host.Children.Insert(index++, block);
+        }
+
+        private void BtnCodingProject_Click(object sender, RoutedEventArgs e)
+        {
+            var picker = new Microsoft.Win32.OpenFolderDialog();
+            if (System.IO.Directory.Exists(txtCodingFolder.Text)) picker.InitialDirectory = txtCodingFolder.Text;
+            if (picker.ShowDialog(this) != true) return;
+            txtCodingFolder.Text = picker.FolderName;
+            try { SmartLolisVsCode.Open(picker.FolderName, GetSelectedUiLanguage()); }
+            catch (Exception ex) { ShowStatus(ex.Message, StatusKind.Error); }
+        }
+
         private void BtnChatHistory_Click(object sender, RoutedEventArgs e)
         {
             _plugin.ShowChatHistoryWindow(GetSelectedUiLanguage());
@@ -509,6 +581,9 @@ namespace VPet.Plugin.SmartLolis
             s.FishAudioApiKey = GetFishAudioPasswordText();
             s.FishAudioModel = cmbFishAudioModel.Text;
             s.FishAudioVoiceId = cmbFishAudioVoiceId.Text;
+            s.FishRegionalVoices = chkFishRegional.IsChecked ?? false;
+            s.FishVoiceLanguage = (cmbFishLanguage.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto";
+            s.ShowProviderIcons = chkProviderIcons.IsChecked ?? true;
             s.OpenAiTtsApiKey = GetOpenAiTtsPasswordText();
             s.OpenAiTtsModel = cmbOpenAiTtsModel.Text;
             s.OpenAiTtsVoice = cmbOpenAiTtsVoice.Text;
@@ -528,6 +603,10 @@ namespace VPet.Plugin.SmartLolis
             s.EnableSelfManagement = chkSelfManagement.IsChecked ?? false;
             s.EnableImageGeneration = chkImageGen.IsChecked ?? false;
             s.EnablePcControl = chkPcControl.IsChecked ?? false;
+            s.EnableCoding = chkCoding.IsChecked ?? false;
+            s.CodingProjectFolder = txtCodingFolder.Text;
+            s.CodingActivityName = (cmbCodingActivity.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
+            s.EnableCodingActivity = chkCodingActivity.IsChecked ?? true;
             s.ImageGenProvider = _currentImageGenProvider;
             s.ImageGenApiUrl = txtImageGenApiUrl.Text;
             s.SetImageGenApiKey(GetImageGenPasswordText());
@@ -584,22 +663,31 @@ namespace VPet.Plugin.SmartLolis
 
         private async void BtnTestTts_Click(object sender, RoutedEventArgs e)
         {
+            if (!btnTestTts.IsEnabled) return;
             ApplyFormToSettings();
             _plugin.Save();
 
             try
             {
+                btnTestTts.IsEnabled = false;
                 SmartLolisLog.Info("Manual TTS test started from settings window.");
-                string sample = _plugin.PluginSettings.EnableNarrator
-                    ? "*Narrator voice test.* Smart Lolis voice test."
-                    : "Smart Lolis voice test.";
-                await _plugin.TtsService.SpeakAsync(sample);
+                string sample = _currentUiLanguage switch
+                {
+                    "ru" => "Привет! Это проверка моего голоса.",
+                    "zh" => "你好！这是我的语音测试。",
+                    _ => "Hello! This is a test of my voice."
+                };
+                await _plugin.TtsService.TestPetVoiceAsync(sample);
                 ShowStatus("TTS test request sent. Check the console log if you hear nothing.", StatusKind.Success);
             }
             catch (System.Exception ex)
             {
                 SmartLolisLog.Error("Manual TTS test failed.", ex);
                 ShowStatus(ex.Message, StatusKind.Error);
+            }
+            finally
+            {
+                btnTestTts.IsEnabled = true;
             }
         }
 
@@ -669,6 +757,7 @@ namespace VPet.Plugin.SmartLolis
                 cmbLlmModel.Visibility = Visibility.Visible;
                 txtLlmModelCustom.Visibility = Visibility.Collapsed;
                 cmbLlmModel.Text = currentModel;
+                SmartLolisBrandIcons.DecorateModels(cmbLlmModel);
                 cmbLlmModel.IsDropDownOpen = true;
                 CheckDirty();
                 ShowStatus($"Loaded {models.Count} models from the endpoint.", StatusKind.Success);
@@ -747,36 +836,142 @@ namespace VPet.Plugin.SmartLolis
                 .ToList();
         }
 
+        private void UpdateVoiceNameOverlays()
+        {
+            void Update(ComboBox combo, Border overlay, TextBlock label, bool enabled)
+            {
+                string id = combo.Text?.Trim() ?? "";
+                string display = null;
+                foreach (var entry in combo.Items)
+                    if (entry is ComboBoxItem item && string.Equals(item.Tag?.ToString(), id, StringComparison.Ordinal))
+                    { display = item.Content as string; break; }
+                bool named = enabled && !string.IsNullOrWhiteSpace(display) && display != id;
+                label.Text = named ? display : "";
+                overlay.Visibility = named && !combo.IsKeyboardFocusWithin ? Visibility.Visible : Visibility.Collapsed;
+                combo.ToolTip = named ? display : id;
+            }
+            Update(cmbFishAudioVoiceId, panelFishVoiceName, txtFishVoiceName, true);
+            Update(cmbNarratorVoice, panelNarratorVoiceName, txtNarratorVoiceName,
+                string.Equals(_currentTtsProvider, "Fish Audio", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private string GameVoiceLanguage()
+        {
+            string selected = (cmbFishLanguage.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+            if (!string.IsNullOrWhiteSpace(selected) && selected != "auto") return selected;
+            string culture = System.Globalization.CultureInfo.InstalledUICulture.Name;
+            string language = culture.Replace('_', '-').Split('-')[0].ToLowerInvariant();
+            return language.Length == 2 ? language : "en";
+        }
+
+        private void UpdateBrandIcons()
+        {
+            SmartLolisBrandIcons.Enabled = chkProviderIcons.IsChecked ?? true;
+            foreach (var button in _llmProviderButtons.Concat(_ttsProviderButtons).Concat(_imageGenProviderButtons)) SmartLolisBrandIcons.Decorate(button);
+            foreach (var combo in new[] { cmbLlmModel, cmbImageGenModel, cmbOpenAiTtsModel }) SmartLolisBrandIcons.DecorateModels(combo);
+            UpdateModelFieldIcons();
+        }
+
+        private async void UpdateModelFieldIcons()
+        {
+            string customLlmUrl = string.Equals(_currentLlmProvider, "Custom", StringComparison.OrdinalIgnoreCase)
+                ? txtLlmApiUrl.Text
+                : _plugin.PluginSettings.LlmProviderConfigs.TryGetValue("Custom", out var customConfig) ? customConfig.ApiUrl : "";
+            SmartLolisBrandIcons.DecorateCustom(btnProvCustom, customLlmUrl);
+            await SmartLolisBrandIcons.SetFieldIcon(imgLlmModelBrand, GetLlmModelText(), _currentLlmProvider, txtLlmApiUrl.Text);
+            ReserveIconSpace(cmbLlmModel, txtLlmModelCustom, imgLlmModelBrand.Visibility == Visibility.Visible);
+            await SmartLolisBrandIcons.SetFieldIcon(imgImageModelBrand,
+                txtImageGenModelCustom.Visibility == Visibility.Visible ? txtImageGenModelCustom.Text : cmbImageGenModel.Text,
+                _currentImageGenProvider == "LLM" ? _currentLlmProvider : _currentImageGenProvider,
+                _currentImageGenProvider == "LLM" ? txtLlmApiUrl.Text : txtImageGenApiUrl.Text);
+            ReserveIconSpace(cmbImageGenModel, txtImageGenModelCustom, imgImageModelBrand.Visibility == Visibility.Visible);
+            SmartLolisBrandIcons.DecorateCustom(btnImgProvCustom, txtImageGenApiUrl.Text);
+            SmartLolisBrandIcons.DecorateCustom(btnTtsCustom, txtCustomTtsApiUrl.Text);
+        }
+
+        private static void ReserveIconSpace(ComboBox combo, TextBox field, bool visible)
+        {
+            combo.ApplyTemplate();
+            if (combo.Template.FindName("PART_EditableTextBox", combo) is TextBox editor)
+            {
+                editor.Margin = new Thickness(visible ? 30 : 10, 0, 6, 0);
+                editor.Height = double.NaN;
+                editor.Padding = new Thickness(0);
+                editor.VerticalContentAlignment = VerticalAlignment.Center;
+            }
+            field.Padding = new Thickness(visible ? 30 : 10, 0, 8, 0);
+            field.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+
         private async void BtnFetchFishAudioVoices_Click(object sender, RoutedEventArgs e)
         {
-            ApplyFormToSettings();
-            string apiKey = _plugin.PluginSettings.FishAudioApiKey?.Trim();
+            await LoadFishVoicesAsync(true);
+        }
 
+        private readonly Dictionary<string, FishVoiceChoice> _fishVoices = new(StringComparer.Ordinal);
+        private int _fishPage = 1;
+        private string _fishScope;
+        private bool _fishMore;
+        private bool _fishLoading;
+        private async void BtnFishMore_Click(object sender, RoutedEventArgs e) => await LoadFishVoicesAsync(false);
+
+        private async Task LoadFishVoicesAsync(bool reset)
+        {
+            if (_fishLoading) return;
+            string apiKey = GetFishAudioPasswordText()?.Trim();
+            string language = GameVoiceLanguage();
+            string scope = (chkFishRegional.IsChecked == true ? language : "all") + "\n" + apiKey;
+            bool regional = chkFishRegional.IsChecked == true;
+            _fishLoading = true;
             try
             {
                 btnFetchFishAudioVoices.IsEnabled = false;
-                if (string.IsNullOrWhiteSpace(apiKey))
-                    throw new InvalidOperationException("Fish Audio API key is empty. Paste your key first.");
-
-                List<string> voices = await FetchFishAudioVoiceIdsAsync(apiKey);
-
-                string currentVoice = cmbFishAudioVoiceId.Text;
-                cmbFishAudioVoiceId.Items.Clear();
-                foreach (string voice in voices)
-                    cmbFishAudioVoiceId.Items.Add(new ComboBoxItem { Content = voice });
-                cmbFishAudioVoiceId.Text = currentVoice;
-                cmbFishAudioVoiceId.IsDropDownOpen = true;
-                CheckDirty();
-                ShowStatus($"Loaded {voices.Count} Fish Audio voices.", StatusKind.Success);
+                chkFishRegional.IsEnabled = false;
+                cmbUiLanguage.IsEnabled = false;
+                btnFishMore.IsEnabled = false;
+                if (reset || _fishScope != scope) { _fishVoices.Clear(); _fishPage = 1; _fishMore = true; _fishScope = scope; }
+                using var budget = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(25));
+                for (int i = 0; i < 5 && _fishMore; i++)
+                {
+                    string url = "https://api.fish.audio/model?self=false&page_size=100&page_number=" + _fishPage + "&sort_by=task_count";
+                    if (regional) url += "&language=" + Uri.EscapeDataString(language);
+                    using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                    if (!string.IsNullOrWhiteSpace(apiKey)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                    using var response = await ModelsHttpClient.SendAsync(request, budget.Token);
+                    string body = await response.Content.ReadAsStringAsync(budget.Token);
+                    if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Fish Audio HTTP " + (int)response.StatusCode);
+                    var root = JObject.Parse(body);
+                    int rawCount = ((root["items"] ?? root["data"]) as JArray)?.Count ?? 0;
+                    int before = _fishVoices.Count;
+                    foreach (var voice in SmartLolisFishCatalog.Parse(body)) _fishVoices[voice.Id] = voice;
+                    _fishMore = SmartLolisFishCatalog.HasMore(root, _fishPage, rawCount);
+                    if (rawCount > 0 && before == _fishVoices.Count && before > 0) _fishMore = false;
+                    _fishPage++;
+                }
             }
             catch (Exception ex)
             {
                 SmartLolisLog.Error("Failed to load Fish Audio voices.", ex);
-                ShowStatus(ex.Message, StatusKind.Error);
+                ShowStatus(ex is OperationCanceledException ? "Fish Audio: loading time limit reached; loaded voices remain available." : ex.Message, StatusKind.Error);
             }
             finally
             {
+                string currentVoice = cmbFishAudioVoiceId.Text;
+                cmbFishAudioVoiceId.Items.Clear();
+                foreach (var voice in _fishVoices.Values.OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase))
+                    cmbFishAudioVoiceId.Items.Add(new ComboBoxItem { Content = voice.Display, Tag = voice.Id, ToolTip = voice.Display });
+                cmbFishAudioVoiceId.Text = currentVoice;
+                RefreshNarratorVoiceChoices();
+                UpdateVoiceNameOverlays();
+                txtFishCatalogStatus.Text = (_currentUiLanguage switch { "ru" => "Загружено голосов: ", "zh" => "已加载语音：", _ => "Voices loaded: " }) + _fishVoices.Count +
+                    (_fishMore ? (_currentUiLanguage switch { "ru" => ". Каталог частичный — нажми «Ещё».", "zh" => "。可继续加载。", _ => ". Partial catalog; press More." }) : "");
+                cmbFishAudioVoiceId.IsDropDownOpen = _fishVoices.Count > 0;
                 btnFetchFishAudioVoices.IsEnabled = true;
+                chkFishRegional.IsEnabled = true;
+                cmbUiLanguage.IsEnabled = true;
+                btnFishMore.IsEnabled = _fishMore;
+                _fishLoading = false;
+                CheckDirty();
             }
         }
 
@@ -915,6 +1110,7 @@ namespace VPet.Plugin.SmartLolis
 
         private void RefreshNarratorVoiceChoices()
         {
+            System.Windows.Controls.TextSearch.SetTextPath(cmbNarratorVoice, "Tag");
             string current = cmbNarratorVoice.Text;
             cmbNarratorVoice.Items.Clear();
 
@@ -933,9 +1129,9 @@ namespace VPet.Plugin.SmartLolis
             {
                 foreach (var item in source.Items)
                 {
-                    string value = item is ComboBoxItem ci ? ci.Content?.ToString() : item?.ToString();
+                    string value = item is ComboBoxItem ci ? (ci.Tag?.ToString() ?? ci.Content?.ToString()) : item?.ToString();
                     if (!string.IsNullOrWhiteSpace(value))
-                        cmbNarratorVoice.Items.Add(new ComboBoxItem { Content = value });
+                        cmbNarratorVoice.Items.Add(new ComboBoxItem { Content = item is ComboBoxItem original ? original.Content : value, Tag = value });
                 }
             }
 
@@ -1121,6 +1317,7 @@ namespace VPet.Plugin.SmartLolis
             }
             cmbImageGenModel.Visibility = hasImgModelPresets ? Visibility.Visible : Visibility.Collapsed;
             txtImageGenModelCustom.Visibility = hasImgModelPresets ? Visibility.Collapsed : Visibility.Visible;
+            SmartLolisBrandIcons.DecorateModels(cmbImageGenModel);
 
             bool needsApiKey = !isLlm && provider != "Pollinations";
             panelImageGenApiKey.Visibility = needsApiKey ? Visibility.Visible : Visibility.Collapsed;
@@ -1269,6 +1466,11 @@ namespace VPet.Plugin.SmartLolis
             btnImageGenModelsList.Content = text["models_list_button"];
             btnFetchModels.ToolTip = text["fetch_models_hint"];
             btnFetchFishAudioVoices.ToolTip = text["fetch_models_hint"];
+            txtFishGlobal.Text = _currentUiLanguage switch { "ru" => "Все языки", "zh" => "所有语言", _ => "Worldwide" };
+            txtFishRegional.Text = _currentUiLanguage switch { "ru" => "По языку", "zh" => "按语言", _ => "By language" };
+            itemFishLanguageAuto.Content = (_currentUiLanguage switch { "ru" => "Авто (Windows)", "zh" => "自动 (Windows)", _ => "Auto (Windows)" }) + " · " + System.Globalization.CultureInfo.InstalledUICulture.TwoLetterISOLanguageName;
+            txtProviderIconsLabel.Text = _currentUiLanguage switch { "ru" => "Иконки", "zh" => "图标", _ => "Icons" };
+            btnFishMore.Content = _currentUiLanguage switch { "ru" => "Ещё", "zh" => "更多", _ => "More" };
             btnFetchElevenLabsVoices.ToolTip = text["fetch_models_hint"];
             btnGetElevenLabsKey.Content = text["get_key_button"];
             btnGetGoogleKey.Content = text["get_key_button"];
@@ -1373,6 +1575,17 @@ namespace VPet.Plugin.SmartLolis
             chkImageGen.ToolTip = text["image_gen_toggle_tooltip"];
             chkPcControl.Content = text["jarvis_toggle"];
             chkPcControl.ToolTip = text["jarvis_toggle_tooltip"];
+            txtJarvisTitle.Text = _currentUiLanguage switch { "ru" => "РЕЖИМ ДЖАРВИСА", "zh" => "贾维斯模式", _ => "JARVIS MODE" };
+            txtJarvisHint.Text = _currentUiLanguage switch { "ru" => "Попроси открыть сайт или установленную программу: «открой ютуб», «запусти фотошоп». Программы ищутся в меню «Пуск»; неизвестная цель открывается в поиске браузера. Режим не выполняет произвольные команды и не меняет файлы.", "zh" => "请求打开网站或已安装程序，例如 YouTube 或 Photoshop。程序从开始菜单查找，未知目标会在浏览器中搜索。不执行任意命令或修改文件。", _ => "Ask to open a website or installed program, such as YouTube or Photoshop. Programs are found in the Start Menu; unknown targets open a browser search. This mode does not run arbitrary commands or modify files." };
+            chkCoding.Content = _currentUiLanguage switch { "ru" => "Вайб кодинг", "zh" => "氛围编程", _ => "Vibe coding" };
+            txtCodingTitle.Text = _currentUiLanguage switch { "ru" => "ВАЙБ КОДИНГ", "zh" => "氛围编程", _ => "VIBE CODING" };
+            chkCoding.ToolTip = _currentUiLanguage switch { "ru" => "Запуск VS Code и выбранного проекта, в том числе по просьбе в чате.", "zh" => "启动 VS Code 和所选项目，也支持聊天请求。", _ => "Launch VS Code and your selected project, including on chat requests." };
+            btnCodingProject.Content = _currentUiLanguage switch { "ru" => "Открыть проект...", "zh" => "打开项目...", _ => "Open project..." };
+            txtCodingFolderLabel.Text = _currentUiLanguage switch { "ru" => "Выбранный проект", "zh" => "所选项目", _ => "Selected project" };
+            cmbCodingActivity.ToolTip = _currentUiLanguage switch { "ru" => "Занятие питомца во время вайб-кодинга", "zh" => "编程时宠物的活动", _ => "Pet activity during vibe coding" };
+            txtCodingActivityLabel.Text = _currentUiLanguage switch { "ru" => "Занятие при разработке", "zh" => "开发时的活动", _ => "Activity during development" };
+            chkCodingActivity.ToolTip = _currentUiLanguage switch { "ru" => "Запускать выбранное занятие во время создания файлов", "zh" => "创建文件时开始所选活动", _ => "Start the selected activity while creating files" };
+            txtCodingHint.Text = _currentUiLanguage switch { "ru" => "Для режима нужны установленная программа VS Code и расширение Kilo Code в ней. Выбери проект и попроси питомца создать файл: после подтверждения он займётся копирайтингом, а код появится в VS Code. Используются текущие URL, ключ и модель чата Smart Lolis; модель должна поддерживать инструменты. Без перезаписи и выполнения команд. Лимит: 20 файлов / 1 МБ / 5 минут.", "zh" => "需要安装 VS Code 及其中的 Kilo Code 扩展。选择项目并请求宠物创建文件：确认后宠物开始文案工作，代码将在 VS Code 中显示。使用 Smart Lolis 当前聊天 URL、密钥和模型（需支持工具调用）。不覆盖文件或执行命令。限制：20 个文件 / 1 MB / 5 分钟。", _ => "Requires VS Code and the Kilo Code extension installed in it. Select a project and ask the pet to create a file: after confirmation, the pet does Copywriting and the code appears in VS Code. Uses the current Smart Lolis chat URL, key and model (tool calls required). No overwrites or command execution. Limit: 20 files / 1 MB / 5 minutes." };
             txtImageGenTitle.Text = text["image_gen_title"];
             txtImageGenHint.Text = text["image_gen_hint"];
             txtImageGenProviderLabel.Text = text["image_gen_provider_label"];
@@ -1419,6 +1632,10 @@ namespace VPet.Plugin.SmartLolis
             btnCancel.Content = text["cancel"];
             UpdateLlmProviderUi();
             UpdateTtsProviderUi();
+            foreach (var button in _llmProviderButtons.Concat(_ttsProviderButtons).Concat(_imageGenProviderButtons))
+                SmartLolisBrandIcons.Decorate(button);
+            SmartLolisBrandIcons.DecorateModels(cmbOpenAiTtsModel);
+            SmartLolisBrandIcons.DecorateModels(cmbImageGenModel);
         }
 
         private static Dictionary<string, string> BuildRussianText() => new()
@@ -1967,6 +2184,16 @@ namespace VPet.Plugin.SmartLolis
             cmbFishAudioModel.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(AnyChange));
             cmbFishAudioVoiceId.SelectionChanged += AnyChange;
             cmbFishAudioVoiceId.KeyUp += AnyChange;
+            chkFishRegional.Checked += AnyChange;
+            chkFishRegional.Unchecked += AnyChange;
+            cmbFishLanguage.SelectionChanged += AnyChange;
+            cmbFishLanguage.SelectionChanged += (_, _) => { btnFishMore.IsEnabled = false; txtFishCatalogStatus.Text = ""; };
+            chkProviderIcons.Checked += AnyChange;
+            chkProviderIcons.Unchecked += AnyChange;
+            chkProviderIcons.Checked += (_, _) => UpdateBrandIcons();
+            chkProviderIcons.Unchecked += (_, _) => UpdateBrandIcons();
+            chkFishRegional.Checked += (_, _) => { btnFishMore.IsEnabled = false; txtFishCatalogStatus.Text = ""; };
+            chkFishRegional.Unchecked += (_, _) => { btnFishMore.IsEnabled = false; txtFishCatalogStatus.Text = ""; };
             txtOpenAiTtsApiKey.PasswordChanged += AnyChange;
             txtOpenAiTtsApiKeyVisible.TextChanged += AnyChange;
             cmbOpenAiTtsModel.SelectionChanged += AnyChange;
@@ -1990,6 +2217,12 @@ namespace VPet.Plugin.SmartLolis
             chkNarrator.Unchecked += AnyChange;
             chkPcControl.Checked += AnyChange;
             chkPcControl.Unchecked += AnyChange;
+            chkCoding.Checked += AnyChange;
+            chkCoding.Unchecked += AnyChange;
+            txtCodingFolder.TextChanged += AnyChange;
+            cmbCodingActivity.SelectionChanged += AnyChange;
+            chkCodingActivity.Checked += AnyChange;
+            chkCodingActivity.Unchecked += AnyChange;
             cmbNarratorVoice.SelectionChanged += AnyChange;
             cmbNarratorVoice.KeyUp += AnyChange;
             chkStreaming.Checked += AnyChange;
@@ -2173,6 +2406,11 @@ namespace VPet.Plugin.SmartLolis
             dirty |= (chkTts.IsChecked ?? true) != sn.EnableTts;
             dirty |= (chkNarrator.IsChecked ?? false) != sn.EnableNarrator;
             dirty |= (chkPcControl.IsChecked ?? false) != sn.EnablePcControl;
+            dirty |= (chkCoding.IsChecked ?? false) != sn.EnableCoding;
+            dirty |= !string.Equals(txtCodingFolder.Text, sn.CodingProjectFolder ?? "");
+            dirty |= (chkCodingActivity.IsChecked ?? true) != sn.EnableCodingActivity;
+            string selectedCodingActivity = (cmbCodingActivity.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
+            dirty |= !string.Equals(selectedCodingActivity, string.IsNullOrEmpty(sn.CodingActivityName) ? _loadedCodingActivity : sn.CodingActivityName);
             dirty |= !string.Equals(cmbNarratorVoice.Text ?? "", sn.NarratorVoiceId ?? "");
             dirty |= (chkCommandMode.IsChecked ?? true) != sn.EnableCommandMode;
             dirty |= (chkVision.IsChecked ?? true) != sn.EnableVision;
@@ -2207,6 +2445,9 @@ namespace VPet.Plugin.SmartLolis
             dirty |= !string.Equals(GetFishAudioPasswordText(), sn.FishAudioApiKey ?? "");
             dirty |= !string.Equals(cmbFishAudioModel.Text ?? "", sn.FishAudioModel ?? "");
             dirty |= !string.Equals(cmbFishAudioVoiceId.Text ?? "", sn.FishAudioVoiceId ?? "");
+            dirty |= (chkFishRegional.IsChecked ?? false) != sn.FishRegionalVoices;
+            dirty |= !string.Equals((cmbFishLanguage.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "auto", sn.FishVoiceLanguage ?? "auto");
+            dirty |= (chkProviderIcons.IsChecked ?? true) != sn.ShowProviderIcons;
             dirty |= !string.Equals(GetOpenAiTtsPasswordText(), sn.OpenAiTtsApiKey ?? "");
             dirty |= !string.Equals(cmbOpenAiTtsModel.Text ?? "", sn.OpenAiTtsModel ?? "");
             dirty |= !string.Equals(cmbOpenAiTtsVoice.Text ?? "", sn.OpenAiTtsVoice ?? "");

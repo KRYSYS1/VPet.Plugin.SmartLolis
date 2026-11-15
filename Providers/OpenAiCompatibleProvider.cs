@@ -48,7 +48,14 @@ namespace VPet.Plugin.SmartLolis
                 stream = streaming
             };
 
-            var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
+            var endpoint = new System.UriBuilder(apiUrl.Trim());
+            string path = endpoint.Path.TrimEnd('/');
+            if (path.Length == 0)
+                endpoint.Path = "/v1/chat/completions";
+            else if (path.EndsWith("/v1", System.StringComparison.OrdinalIgnoreCase) ||
+                     path.EndsWith("/openai", System.StringComparison.OrdinalIgnoreCase))
+                endpoint.Path = path + "/chat/completions";
+            var request = new HttpRequestMessage(HttpMethod.Post, endpoint.Uri);
             request.Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
             if (!string.IsNullOrWhiteSpace(apiKey))
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
@@ -58,13 +65,21 @@ namespace VPet.Plugin.SmartLolis
         public string ParseResponse(string body)
         {
             var result = JObject.Parse(body);
-            return result["choices"]?[0]?["message"]?["content"]?.ToString() ?? string.Empty;
+            if (result["error"] != null)
+                throw new System.InvalidOperationException(ParseError(body));
+            var first = (result["choices"] as JArray)?.FirstOrDefault() as JObject;
+            return first?["message"]?["content"]?.ToString() ?? string.Empty;
         }
 
         public string ParseStreamEvent(string eventData)
         {
+            if (string.IsNullOrWhiteSpace(eventData) || eventData.Trim() == "[DONE]")
+                return null;
             var obj = JObject.Parse(eventData);
-            return obj["choices"]?[0]?["delta"]?["content"]?.ToString();
+            if (obj["error"] != null)
+                throw new System.InvalidOperationException(ParseError(eventData));
+            var first = (obj["choices"] as JArray)?.FirstOrDefault() as JObject;
+            return first?["delta"]?["content"]?.ToString();
         }
 
         public string ParseError(string body)

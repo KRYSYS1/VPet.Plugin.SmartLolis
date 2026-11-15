@@ -38,6 +38,9 @@ namespace VPet.Plugin.SmartLolis
         public string FishAudioApiKey { get; set; } = "";
         public string FishAudioModel { get; set; } = "";
         public string FishAudioVoiceId { get; set; } = "";
+        public bool FishRegionalVoices { get; set; } = false;
+        public string FishVoiceLanguage { get; set; } = "auto";
+        public bool ShowProviderIcons { get; set; } = true;
         public string OpenAiTtsApiKey { get; set; } = "";
         public string OpenAiTtsModel { get; set; } = "tts-1";
         public string OpenAiTtsVoice { get; set; } = "alloy";
@@ -66,6 +69,10 @@ namespace VPet.Plugin.SmartLolis
         public bool EnableSelfManagement { get; set; } = false;
         public bool EnableImageGeneration { get; set; } = false;
         public bool EnablePcControl { get; set; } = false;
+        public bool EnableCoding { get; set; } = false;
+        public string CodingProjectFolder { get; set; } = "";
+        public string CodingActivityName { get; set; } = "";
+        public bool EnableCodingActivity { get; set; } = true;
         public string ImageGenProvider { get; set; } = "LLM";
         public string ImageGenApiUrl { get; set; } = "";
         public Dictionary<string, string> ImageGenApiKeys { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
