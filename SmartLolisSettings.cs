@@ -41,6 +41,9 @@ namespace VPet.Plugin.SmartLolis
         public bool FishRegionalVoices { get; set; } = false;
         public string FishVoiceLanguage { get; set; } = "auto";
         public bool ShowProviderIcons { get; set; } = true;
+        public string Player2GameId { get; set; } = "01a2025b-7e2b-776c-a035-46b117be83bf";
+        public string Player2VoiceId { get; set; } = "";
+        public string Player2ApiUrl { get; set; } = Player2Provider.BaseUrl;
         public string OpenAiTtsApiKey { get; set; } = "";
         public string OpenAiTtsModel { get; set; } = "tts-1";
         public string OpenAiTtsVoice { get; set; } = "alloy";
@@ -56,6 +59,7 @@ namespace VPet.Plugin.SmartLolis
         public bool EnableLlm { get; set; } = true;
         public bool EnableStreaming { get; set; } = true;
         public bool EnableTts { get; set; } = true;
+        public bool EnableStereoPan { get; set; } = false;
         public bool EnableNarrator { get; set; } = false;
         public string NarratorVoiceId { get; set; } = "";
         public bool EnableCommandMode { get; set; } = true;
@@ -164,6 +168,7 @@ namespace VPet.Plugin.SmartLolis
 
         public void EnsureDefaults()
         {
+            if (string.IsNullOrWhiteSpace(Player2GameId)) Player2GameId = "01a2025b-7e2b-776c-a035-46b117be83bf";
             if (LlmProviderConfigs == null)
                 LlmProviderConfigs = new Dictionary<string, LlmProviderConfig>(StringComparer.OrdinalIgnoreCase);
 
@@ -219,15 +224,18 @@ namespace VPet.Plugin.SmartLolis
         public LlmProviderConfig GetActiveLlmConfig()
         {
             EnsureDefaults();
+            if (IsPlayer2) return new LlmProviderConfig { ApiUrl = Player2ApiUrl, Model = "", ApiKey = "" };
             string provider = LlmProvider ?? "Groq";
             if (LlmProviderConfigs.TryGetValue(provider, out var config))
                 return config;
             return LlmProviderConfigs["Groq"];
         }
 
+        public bool IsPlayer2 => string.Equals(LlmProvider, "Player2", StringComparison.OrdinalIgnoreCase);
+
         public bool RequiresLlmApiKey()
         {
-            return !string.Equals(LlmProvider, "Ollama", StringComparison.OrdinalIgnoreCase)
+            return !IsPlayer2 && !string.Equals(LlmProvider, "Ollama", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(LlmProvider, "LM Studio", StringComparison.OrdinalIgnoreCase);
         }
 

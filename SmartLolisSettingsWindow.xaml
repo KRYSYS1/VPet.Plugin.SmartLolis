@@ -657,6 +657,7 @@
                         </Grid>
                         <TextBlock x:Name="txtLlmProviderLabel" Text="LLM Provider" Style="{StaticResource FieldLabelStyle}" />
                         <WrapPanel x:Name="panelLlmProviders" Margin="0,4,0,0">
+                            <Button x:Name="btnProvPlayer2" Content="Player2" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Player2" />
                             <Button x:Name="btnProvOllama" Content="Ollama" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Ollama" />
                             <Button x:Name="btnProvOpenAI" Content="OpenAI" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="OpenAI" />
                             <Button x:Name="btnProvGroq" Content="Groq" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Groq" />
@@ -668,8 +669,18 @@
                             <Button x:Name="btnProvMistral" Content="Mistral" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Mistral" />
                             <Button x:Name="btnProvOpenRouter" Content="OpenRouter" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="OpenRouter" />
                             <Button x:Name="btnProvLMStudio" Content="LM Studio" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="LM Studio" />
-                            <Button x:Name="btnProvCustom" Content="Custom" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Custom" />
-                        </WrapPanel>
+                                <Button x:Name="btnProvCustom" Content="Custom" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Custom" />
+                            </WrapPanel>
+                            <StackPanel x:Name="panelPlayer2Config" Margin="0,8,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="txtPlayer2Hint" Text="Player2: run the app, sign in and choose a chat model there. Enter your own public Game Client ID, not an API key." Style="{StaticResource HintStyle}" />
+                                <TextBlock Text="Player2 Game Client ID" Style="{StaticResource FieldLabelStyle}" />
+                                 <Grid>
+                                     <TextBox x:Name="txtPlayer2GameId" IsReadOnly="True" Padding="8,4,32,4" />
+                                     <Button Tag="Player2GameId" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnToggleUrlLock_Click" Cursor="Hand">
+                                         <Path x:Name="icoPlayer2GameIdLock" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" Width="14" Height="14" />
+                                     </Button>
+                                 </Grid>
+                            </StackPanel>
                         <TextBlock x:Name="txtLlmProviderHint" Text="Choose which chat provider will generate replies." Style="{StaticResource HintStyle}" />
 
                         <StackPanel x:Name="panelLlmConfig">
@@ -691,6 +702,7 @@
                                     <Grid>
                                         <PasswordBox x:Name="txtLlmApiKey" KeyDown="PwdBox_KeyDown" />
                                         <TextBox x:Name="txtLlmApiKeyVisible" Visibility="Collapsed" KeyDown="PwdBox_KeyDown" />
+                                        <TextBlock x:Name="txtPlayer2KeyPlaceholder" Margin="10,0,32,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" IsHitTestVisible="False" Visibility="Collapsed" />
                                         <Button x:Name="btnToggleLlmApiKey" Tag="Llm" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnTogglePassword_Click" Cursor="Hand">
                                             <Path x:Name="icoLlmApiKey" Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16" />
                                         </Button>
@@ -710,6 +722,7 @@
                                     <ComboBox x:Name="cmbLlmModel" IsEditable="True" />
                                     <TextBox x:Name="txtLlmModelCustom" VerticalContentAlignment="Center" Visibility="Collapsed" />
                                     <Image x:Name="imgLlmModelBrand" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0" IsHitTestVisible="False" Visibility="Collapsed" />
+                                    <TextBlock x:Name="txtPlayer2ModelPlaceholder" Margin="10,0,54,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" IsHitTestVisible="False" Visibility="Collapsed" />
                                     <Button x:Name="btnFetchModels" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,2" Width="28" Height="28" Padding="0" Background="Transparent" BorderThickness="0" Focusable="False" Click="BtnFetchModels_Click" Cursor="Hand" ToolTip="Models">
                                         <Path Stretch="Uniform" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.6" Fill="Transparent" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="14" Height="14" Data="M 11,4 A 7,7 0 1,0 11,18 A 7,7 0 1,0 11,4 Z M 16.65,16.65 L 21,21" />
                                     </Button>
@@ -737,6 +750,7 @@
                         </Grid>
                         <TextBlock x:Name="txtTtsProviderLabel" Text="TTS Provider" Style="{StaticResource FieldLabelStyle}" />
                         <WrapPanel x:Name="panelTtsProviders" Margin="0,4,0,0">
+                            <Button x:Name="btnTtsPlayer2" Content="Player2" Style="{StaticResource ProviderButtonStyle}" Click="BtnTtsProv_Click" Tag="Player2" />
                             <Button x:Name="btnTtsElevenLabs" Content="ElevenLabs" Style="{StaticResource ProviderButtonStyle}" Click="BtnTtsProv_Click" Tag="ElevenLabs" />
                             <Button x:Name="btnTtsGoogle" Content="Google" Style="{StaticResource ProviderButtonStyle}" Click="BtnTtsProv_Click" Tag="Google" />
                             <Button x:Name="btnTtsLocalWindows" Content="Local Windows" Style="{StaticResource ProviderButtonStyle}" Click="BtnTtsProv_Click" Tag="Local Windows" />
@@ -1018,6 +1032,17 @@
                             <TextBlock x:Name="txtOpenAiTtsVoiceHint" Text="Example: alloy, echo, fable, onyx, nova, shimmer." Style="{StaticResource HintStyle}" />
                         </StackPanel>
 
+                        <StackPanel x:Name="panelPlayer2Tts" Visibility="Collapsed">
+                            <TextBlock x:Name="txtPlayer2VoiceHint" Text="Player2 uses the Game Client ID above. Empty voice = automatic selection." Style="{StaticResource HintStyle}" />
+                            <TextBlock Text="Player2 Voice" Style="{StaticResource FieldLabelStyle}" />
+                            <Grid>
+                                <ComboBox x:Name="cmbPlayer2Voice" IsEditable="True" TextSearch.TextPath="Tag" />
+                                <Border x:Name="panelPlayer2VoiceName" Background="{StaticResource InputBrush}" Margin="5,2,36,2" IsHitTestVisible="False" Visibility="Collapsed">
+                                    <TextBlock x:Name="txtPlayer2VoiceName" Margin="5,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
+                                </Border>
+                            </Grid>
+                            <Button x:Name="btnPlayer2Voices" Content="Load voices" Click="BtnPlayer2Voices_Click" Style="{StaticResource AzureButtonStyle}" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,4" />
+                        </StackPanel>
                         <StackPanel x:Name="panelCustomTts" Visibility="Collapsed">
                             <TextBlock x:Name="txtCustomTtsApiUrlLabel" Margin="0,16,0,4" Text="API URL" Style="{StaticResource FieldLabelStyle}" />
                             <TextBox x:Name="txtCustomTtsApiUrl" />
@@ -1061,6 +1086,11 @@
                             <TextBlock x:Name="txtTtsVolumeValue" Grid.Column="2" Text="80" Style="{StaticResource FieldLabelStyle}" Margin="0" VerticalAlignment="Center" Width="28" TextAlignment="Right" />
                         </Grid>
 
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <CheckBox x:Name="chkStereoPan" Style="{StaticResource BlueToggleStyle}" Margin="0,0,8,0" />
+                            <TextBlock x:Name="txtStereoPanLabel" Text="Stereo voice positioning" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock x:Name="txtStereoPanHint" Text="Voice follows the pet's horizontal position on its monitor. Local Windows speech stays centered." Style="{StaticResource HintStyle}" />
                         <Button x:Name="btnTestTts" Content="TEST TTS" Style="{StaticResource TestTtsButtonStyle}" Click="BtnTestTts_Click" />
                         <TextBlock x:Name="txtTtsTestHint" Text="Runs a direct voice test with the current provider settings." Style="{StaticResource HintStyle}" />
                     </StackPanel>

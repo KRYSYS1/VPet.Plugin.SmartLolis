@@ -163,7 +163,7 @@ namespace VPet.Plugin.SmartLolis
             cmbLlmModel.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateModelFieldIcons()));
             cmbImageGenModel.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateModelFieldIcons()));
             Loaded += (_, _) => UpdateModelFieldIcons();
-            foreach (var voiceCombo in new[] { cmbFishAudioVoiceId, cmbNarratorVoice })
+            foreach (var voiceCombo in new[] { cmbFishAudioVoiceId, cmbNarratorVoice, cmbPlayer2Voice })
             {
                 voiceCombo.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateVoiceNameOverlays()));
                 voiceCombo.GotKeyboardFocus += (_, _) => UpdateVoiceNameOverlays();
@@ -187,6 +187,7 @@ namespace VPet.Plugin.SmartLolis
             _llmProviderButtons.Add(btnProvOpenRouter);
             _llmProviderButtons.Add(btnProvLMStudio);
             _llmProviderButtons.Add(btnProvCustom);
+            _llmProviderButtons.Add(btnProvPlayer2);
 
             _ttsProviderButtons.Add(btnTtsElevenLabs);
             _ttsProviderButtons.Add(btnTtsGoogle);
@@ -195,6 +196,7 @@ namespace VPet.Plugin.SmartLolis
             _ttsProviderButtons.Add(btnTtsFishAudio);
             _ttsProviderButtons.Add(btnTtsOpenAI);
             _ttsProviderButtons.Add(btnTtsCustom);
+            _ttsProviderButtons.Add(btnTtsPlayer2);
 
             _imageGenProviderButtons.Add(btnImgProvLLM);
             _imageGenProviderButtons.Add(btnImgProvOpenAI);
@@ -215,6 +217,9 @@ namespace VPet.Plugin.SmartLolis
             SmartLolisBrandIcons.Enabled = _plugin.PluginSettings.ShowProviderIcons;
             chkProviderIcons.IsChecked = _plugin.PluginSettings.ShowProviderIcons;
             var s = _plugin.PluginSettings;
+            txtPlayer2GameId.Text = string.IsNullOrWhiteSpace(s.Player2GameId)
+                ? new SmartLolisSettings().Player2GameId : s.Player2GameId;
+            cmbPlayer2Voice.Text = s.Player2VoiceId ?? "";
             s.EnsureDefaults();
             SelectLlmProvider(string.IsNullOrWhiteSpace(s.LlmProvider) ? "Groq" : s.LlmProvider);
             SelectTtsProvider(string.IsNullOrWhiteSpace(s.TtsProvider) ? "ElevenLabs" : s.TtsProvider);
@@ -254,6 +259,7 @@ namespace VPet.Plugin.SmartLolis
             chkLlm.IsChecked = s.EnableLlm;
             chkStreaming.IsChecked = s.EnableStreaming;
             chkTts.IsChecked = s.EnableTts;
+            chkStereoPan.IsChecked = s.EnableStereoPan;
             chkCommandMode.IsChecked = s.EnableCommandMode;
             chkVision.IsChecked = s.EnableVision;
             chkVisionAuto.IsChecked = s.VisionAutoMode;
@@ -301,6 +307,7 @@ namespace VPet.Plugin.SmartLolis
             icoCustomTtsApiKey.Data = EyeClosedGeo;
             icoImageGenApiKey.Data = EyeClosedGeo;
             icoLlmApiUrlLock.Data = LockClosedGeo;
+            icoPlayer2GameIdLock.Data = LockClosedGeo;
             icoImageGenApiUrlLock.Data = LockClosedGeo;
         }
 
@@ -308,6 +315,7 @@ namespace VPet.Plugin.SmartLolis
         {
             var s = _plugin.PluginSettings;
             s.EnsureDefaults();
+            if (_currentLlmProvider == "Player2") { s.Player2ApiUrl = txtLlmApiUrl.Text.Trim(); return; }
             if (!s.LlmProviderConfigs.TryGetValue(_currentLlmProvider, out var config))
             {
                 config = new LlmProviderConfig();
@@ -320,6 +328,18 @@ namespace VPet.Plugin.SmartLolis
 
         private void LoadLlmProviderConfig(string provider)
         {
+            if (provider == "Player2")
+            {
+                btnModelsList.Visibility = Visibility.Collapsed;
+                btnGetApiKey.Visibility = Visibility.Collapsed;
+                txtLlmApiUrl.Text = _plugin.PluginSettings.Player2ApiUrl;
+                txtLlmApiKey.Password = ""; txtLlmApiKeyVisible.Text = "";
+                cmbLlmModel.Items.Clear();
+                cmbLlmModel.Text = ""; txtLlmModelCustom.Text = "";
+                cmbLlmModel.Visibility = Visibility.Collapsed; txtLlmModelCustom.Visibility = Visibility.Visible;
+                return;
+            }
+            btnGetApiKey.Visibility = Visibility.Visible;
             var s = _plugin.PluginSettings;
             s.EnsureDefaults();
             if (!s.LlmProviderConfigs.TryGetValue(provider, out var config))
@@ -410,6 +430,9 @@ namespace VPet.Plugin.SmartLolis
             s.EnableLlm = chkLlm.IsChecked ?? true;
             s.EnableStreaming = chkStreaming.IsChecked ?? true;
             s.EnableTts = chkTts.IsChecked ?? true;
+            s.EnableStereoPan = chkStereoPan.IsChecked ?? false;
+            s.Player2GameId = txtPlayer2GameId.Text.Trim();
+            s.Player2VoiceId = cmbPlayer2Voice.Text;
             s.EnableNarrator = chkNarrator.IsChecked ?? false;
             s.NarratorVoiceId = cmbNarratorVoice.Text;
             s.EnableCommandMode = chkCommandMode.IsChecked ?? true;
@@ -595,6 +618,9 @@ namespace VPet.Plugin.SmartLolis
             s.EnableLlm = chkLlm.IsChecked ?? true;
             s.EnableStreaming = chkStreaming.IsChecked ?? true;
             s.EnableTts = chkTts.IsChecked ?? true;
+            s.EnableStereoPan = chkStereoPan.IsChecked ?? false;
+            s.Player2GameId = txtPlayer2GameId.Text.Trim();
+            s.Player2VoiceId = cmbPlayer2Voice.Text;
             s.EnableNarrator = chkNarrator.IsChecked ?? false;
             s.NarratorVoiceId = cmbNarratorVoice.Text;
             s.EnableCommandMode = chkCommandMode.IsChecked ?? true;
@@ -748,6 +774,15 @@ namespace VPet.Plugin.SmartLolis
             try
             {
                 btnFetchModels.IsEnabled = false;
+                if (_currentLlmProvider == "Player2")
+                {
+                    using var probe = new HttpRequestMessage(HttpMethod.Get, Player2Provider.LocalBase(txtLlmApiUrl.Text) + "/health");
+                    Player2Provider.Authorize(probe, txtPlayer2GameId.Text);
+                    using var health = await Player2Provider.Client.SendAsync(probe);
+                    if (!health.IsSuccessStatusCode) throw new InvalidOperationException(Player2Provider.Error((int)health.StatusCode));
+                    ShowStatus(_currentUiLanguage switch { "ru" => "Player2 доступен. Модель выбирается в приложении Player2, не здесь.", "zh" => "Player2 可用，请在 Player2 应用中选择模型。", _ => "Player2 is available. Choose the chat model in the Player2 app." }, StatusKind.Success);
+                    return;
+                }
                 List<string> models = await FetchModelsFromProviderAsync(config.ApiUrl, config.ApiKey);
 
                 string currentModel = GetLlmModelText();
@@ -852,7 +887,8 @@ namespace VPet.Plugin.SmartLolis
             }
             Update(cmbFishAudioVoiceId, panelFishVoiceName, txtFishVoiceName, true);
             Update(cmbNarratorVoice, panelNarratorVoiceName, txtNarratorVoiceName,
-                string.Equals(_currentTtsProvider, "Fish Audio", StringComparison.OrdinalIgnoreCase));
+                string.Equals(_currentTtsProvider, "Fish Audio", StringComparison.OrdinalIgnoreCase) || string.Equals(_currentTtsProvider, "Player2", StringComparison.OrdinalIgnoreCase));
+            Update(cmbPlayer2Voice, panelPlayer2VoiceName, txtPlayer2VoiceName, true);
         }
 
         private string GameVoiceLanguage()
@@ -878,6 +914,10 @@ namespace VPet.Plugin.SmartLolis
                 ? txtLlmApiUrl.Text
                 : _plugin.PluginSettings.LlmProviderConfigs.TryGetValue("Custom", out var customConfig) ? customConfig.ApiUrl : "";
             SmartLolisBrandIcons.DecorateCustom(btnProvCustom, customLlmUrl);
+            if (string.Equals(_currentLlmProvider, "Custom", StringComparison.OrdinalIgnoreCase))
+                SmartLolisBrandIcons.DecorateCustom(btnImgProvLLM, customLlmUrl);
+            else
+                SmartLolisBrandIcons.Decorate(btnImgProvLLM, _currentLlmProvider);
             await SmartLolisBrandIcons.SetFieldIcon(imgLlmModelBrand, GetLlmModelText(), _currentLlmProvider, txtLlmApiUrl.Text);
             ReserveIconSpace(cmbLlmModel, txtLlmModelCustom, imgLlmModelBrand.Visibility == Visibility.Visible);
             await SmartLolisBrandIcons.SetFieldIcon(imgImageModelBrand,
@@ -901,6 +941,32 @@ namespace VPet.Plugin.SmartLolis
             }
             field.Padding = new Thickness(visible ? 30 : 10, 0, 8, 0);
             field.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+
+        private async void BtnPlayer2Voices_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                btnPlayer2Voices.IsEnabled = false;
+                using var request = new HttpRequestMessage(HttpMethod.Get, Player2Provider.LocalBase(_currentLlmProvider == "Player2" ? txtLlmApiUrl.Text : _plugin.PluginSettings.Player2ApiUrl) + "/tts/voices");
+                Player2Provider.Authorize(request, txtPlayer2GameId.Text);
+                using var response = await Player2Provider.Client.SendAsync(request);
+                if (!response.IsSuccessStatusCode) throw new InvalidOperationException(Player2Provider.Error((int)response.StatusCode));
+                var root = JObject.Parse(await response.Content.ReadAsStringAsync());
+                string current = cmbPlayer2Voice.Text;
+                cmbPlayer2Voice.Items.Clear();
+                foreach (var voice in (root["voices"] as JArray ?? new JArray()).OfType<JObject>())
+                {
+                    string id = voice.Value<string>("id");
+                    if (!string.IsNullOrWhiteSpace(id)) cmbPlayer2Voice.Items.Add(new ComboBoxItem { Content = (voice.Value<string>("name") ?? id) + " · " + id, Tag = id });
+                }
+                cmbPlayer2Voice.Text = current;
+                cmbPlayer2Voice.IsDropDownOpen = true;
+                RefreshNarratorVoiceChoices();
+                UpdateVoiceNameOverlays();
+            }
+            catch (Exception ex) { ShowStatus(ex.Message, StatusKind.Error); }
+            finally { btnPlayer2Voices.IsEnabled = true; }
         }
 
         private async void BtnFetchFishAudioVoices_Click(object sender, RoutedEventArgs e)
@@ -1053,6 +1119,16 @@ namespace VPet.Plugin.SmartLolis
 
         private void UpdateLlmProviderUi()
         {
+            bool player2 = _currentLlmProvider == "Player2";
+            panelPlayer2Config.Visibility = player2 ? Visibility.Visible : Visibility.Collapsed;
+            txtLlmApiUrl.IsEnabled = true;
+            cmbLlmModel.IsEnabled = !player2;
+            txtLlmModelCustom.IsEnabled = !player2;
+            txtLlmApiKey.IsEnabled = !player2;
+            txtLlmApiKeyVisible.IsEnabled = !player2;
+            btnToggleLlmApiUrlLock.IsEnabled = true;
+            txtPlayer2KeyPlaceholder.Visibility = player2 ? Visibility.Visible : Visibility.Collapsed;
+            txtPlayer2ModelPlaceholder.Visibility = player2 ? Visibility.Visible : Visibility.Collapsed;
             string provider = _currentLlmProvider;
             foreach (var btn in _llmProviderButtons)
             {
@@ -1072,6 +1148,7 @@ namespace VPet.Plugin.SmartLolis
             panelFishAudio.Visibility = provider == "fish audio" ? Visibility.Visible : Visibility.Collapsed;
             panelOpenAiTts.Visibility = provider == "openai" ? Visibility.Visible : Visibility.Collapsed;
             panelCustomTts.Visibility = provider == "custom" ? Visibility.Visible : Visibility.Collapsed;
+            panelPlayer2Tts.Visibility = provider == "player2" ? Visibility.Visible : Visibility.Collapsed;
 
             foreach (var btn in _ttsProviderButtons)
             {
@@ -1121,6 +1198,7 @@ namespace VPet.Plugin.SmartLolis
                 "polly" => cmbPollyVoiceId,
                 "fish audio" => cmbFishAudioVoiceId,
                 "openai" => cmbOpenAiTtsVoice,
+                "player2" => cmbPlayer2Voice,
                 "custom" => null,
                 _ => cmbElevenLabsVoiceId,
             };
@@ -1470,6 +1548,11 @@ namespace VPet.Plugin.SmartLolis
             txtFishRegional.Text = _currentUiLanguage switch { "ru" => "По языку", "zh" => "按语言", _ => "By language" };
             itemFishLanguageAuto.Content = (_currentUiLanguage switch { "ru" => "Авто (Windows)", "zh" => "自动 (Windows)", _ => "Auto (Windows)" }) + " · " + System.Globalization.CultureInfo.InstalledUICulture.TwoLetterISOLanguageName;
             txtProviderIconsLabel.Text = _currentUiLanguage switch { "ru" => "Иконки", "zh" => "图标", _ => "Icons" };
+            txtPlayer2Hint.Text = _currentUiLanguage switch { "ru" => "Player2: запусти приложение, войди и выбери модель там. Нужен собственный публичный Game Client ID из player2.game/profile/developer, не API-ключ. Потоковый вывод отключается для этого провайдера.", "zh" => "Player2：启动应用并登录，在应用中选择模型。输入你自己的公开 Game Client ID（非 API 密钥），本集成使用非流式回复。", _ => "Player2: run the app, sign in and choose the model there. Enter your own public Game Client ID from player2.game/profile/developer, not an API key. Replies are non-streaming." };
+            txtPlayer2VoiceHint.Text = _currentUiLanguage switch { "ru" => "Используется Game Client ID из блока LLM выше. Пустой голос — автоматический выбор Player2.", "zh" => "使用上方 LLM 区域的 Game Client ID，语音留空时自动选择。", _ => "Uses the Game Client ID in the LLM section above. Empty voice = automatic Player2 selection." };
+            btnPlayer2Voices.Content = _currentUiLanguage switch { "ru" => "Загрузить голоса", "zh" => "加载语音", _ => "Load voices" };
+            txtPlayer2KeyPlaceholder.Text = _currentUiLanguage switch { "ru" => "Заполнять не нужно", "zh" => "无需填写", _ => "Not required" };
+            txtPlayer2ModelPlaceholder.Text = _currentUiLanguage switch { "ru" => "Заполнять не нужно — выбор в Player2", "zh" => "无需填写，请在 Player2 中选择", _ => "Not required — selected in Player2" };
             btnFishMore.Content = _currentUiLanguage switch { "ru" => "Ещё", "zh" => "更多", _ => "More" };
             btnFetchElevenLabsVoices.ToolTip = text["fetch_models_hint"];
             btnGetElevenLabsKey.Content = text["get_key_button"];
@@ -1485,6 +1568,8 @@ namespace VPet.Plugin.SmartLolis
             txtTtsProviderLabel.Text = text["tts_provider_label"];
             txtTtsProviderHint.Text = text["tts_provider_hint"];
             txtTtsVolumeLabel.Text = text["tts_volume_label"];
+            txtStereoPanLabel.Text = _currentUiLanguage switch { "ru" => "Стереопанорама голоса", "zh" => "语音立体声定位", _ => "Stereo voice positioning" };
+            txtStereoPanHint.Text = _currentUiLanguage switch { "ru" => "Голос смещается в левый или правый динамик вслед за питомцем на его мониторе. В центре — баланс. Нужны стереодинамики или наушники. Local Windows остаётся по центру.", "zh" => "语音随宠物在所在显示器上的水平位置向左或右偏移，居中时保持平衡。需要立体声扬声器或耳机；Local Windows 语音保持居中。", _ => "Voice shifts left or right with the pet's position on its monitor; centered pet = balanced audio. Requires stereo speakers or headphones. Local Windows speech stays centered." };
             chkNarrator.Content = text["narrator_toggle"];
             chkNarrator.ToolTip = text["narrator_hint"];
             txtNarratorTitle.Text = text["narrator_panel_title"];
@@ -2074,6 +2159,10 @@ namespace VPet.Plugin.SmartLolis
 
             switch (tag)
             {
+                case "Player2GameId":
+                    txtPlayer2GameId.IsReadOnly = !unlocked;
+                    icoPlayer2GameIdLock.Data = unlocked ? LockOpenGeo : LockClosedGeo;
+                    break;
                 case "LlmApiUrl":
                     txtLlmApiUrl.IsReadOnly = !unlocked;
                     txtLlmApiUrl.Opacity = unlocked ? 1.0 : 0.6;
@@ -2213,6 +2302,8 @@ namespace VPet.Plugin.SmartLolis
             chkLlm.Unchecked += AnyChange;
             chkTts.Checked += AnyChange;
             chkTts.Unchecked += AnyChange;
+            chkStereoPan.Checked += AnyChange;
+            chkStereoPan.Unchecked += AnyChange;
             chkNarrator.Checked += AnyChange;
             chkNarrator.Unchecked += AnyChange;
             chkPcControl.Checked += AnyChange;
@@ -2220,6 +2311,8 @@ namespace VPet.Plugin.SmartLolis
             chkCoding.Checked += AnyChange;
             chkCoding.Unchecked += AnyChange;
             txtCodingFolder.TextChanged += AnyChange;
+            txtPlayer2GameId.TextChanged += AnyChange;
+            cmbPlayer2Voice.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler(AnyChange));
             cmbCodingActivity.SelectionChanged += AnyChange;
             chkCodingActivity.Checked += AnyChange;
             chkCodingActivity.Unchecked += AnyChange;
@@ -2404,6 +2497,10 @@ namespace VPet.Plugin.SmartLolis
             dirty |= (chkLlm.IsChecked ?? true) != sn.EnableLlm;
             dirty |= (chkStreaming.IsChecked ?? true) != sn.EnableStreaming;
             dirty |= (chkTts.IsChecked ?? true) != sn.EnableTts;
+            dirty |= (chkStereoPan.IsChecked ?? false) != sn.EnableStereoPan;
+            dirty |= txtPlayer2GameId.Text.Trim() != (sn.Player2GameId ?? "");
+            dirty |= cmbPlayer2Voice.Text != (sn.Player2VoiceId ?? "");
+            if (_currentLlmProvider == "Player2") dirty |= txtLlmApiUrl.Text.Trim() != sn.Player2ApiUrl;
             dirty |= (chkNarrator.IsChecked ?? false) != sn.EnableNarrator;
             dirty |= (chkPcControl.IsChecked ?? false) != sn.EnablePcControl;
             dirty |= (chkCoding.IsChecked ?? false) != sn.EnableCoding;

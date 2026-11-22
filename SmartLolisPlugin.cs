@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -44,10 +45,18 @@ namespace VPet.Plugin.SmartLolis
             LlmService.SetPersistPath(ExtensionValue.BaseDirectory + $"\\SmartLolisChatHistory{MW.PrefixSave}.json");
             LlmService.SetPetStatsProvider(() => MW.Core.Save);
             LlmService.SetAvailableWorksProvider(() => GetAvailableWorksDescription());
-            TtsService = new SmartLolisTtsService(PluginSettings);
+            TtsService = new SmartLolisTtsService(PluginSettings, () =>
+            {
+                var pet = MW.Main;
+                if (!pet.IsVisible || !pet.IsLoaded || pet.ActualWidth <= 0) return 0;
+                var point = pet.PointToScreen(new System.Windows.Point(pet.ActualWidth / 2, pet.ActualHeight / 2));
+                var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)point.X, (int)point.Y));
+                return SmartLolisStereoPan.Calculate(point.X, screen.Bounds.Left, screen.Bounds.Width);
+            });
             SmartLolisLog.Info("SmartLolis plugin loaded.");
 
             TalkBoxInstance = new SmartLolisTalkBox(this);
+            LlmService.SetShopCatalogProvider(() => MW.Dispatcher.Invoke(() => string.Join("\n", (MW.Foods ?? new System.Collections.Generic.List<Food>()).Where(f => f != null && f.CanUse).Select(f => f.TranslateName + " | " + f.Price))));
             MW.TalkAPI.Add(TalkBoxInstance);
             VoiceOverlayManager = new SmartLolisVoiceOverlayManager(this);
             VoiceOverlayManager.Start();
@@ -188,6 +197,9 @@ namespace VPet.Plugin.SmartLolis
             PluginSettings.FishRegionalVoices = fresh.FishRegionalVoices;
             PluginSettings.FishVoiceLanguage = fresh.FishVoiceLanguage;
             PluginSettings.ShowProviderIcons = fresh.ShowProviderIcons;
+            PluginSettings.Player2GameId = fresh.Player2GameId;
+            PluginSettings.Player2VoiceId = fresh.Player2VoiceId;
+            PluginSettings.Player2ApiUrl = fresh.Player2ApiUrl;
             PluginSettings.OpenAiTtsApiKey = fresh.OpenAiTtsApiKey;
             PluginSettings.OpenAiTtsModel = fresh.OpenAiTtsModel;
             PluginSettings.OpenAiTtsVoice = fresh.OpenAiTtsVoice;
@@ -202,6 +214,7 @@ namespace VPet.Plugin.SmartLolis
             PluginSettings.EnableLlm = fresh.EnableLlm;
             PluginSettings.EnableStreaming = fresh.EnableStreaming;
             PluginSettings.EnableTts = fresh.EnableTts;
+            PluginSettings.EnableStereoPan = fresh.EnableStereoPan;
             PluginSettings.EnableNarrator = fresh.EnableNarrator;
             PluginSettings.NarratorVoiceId = fresh.NarratorVoiceId;
             PluginSettings.EnableCommandMode = fresh.EnableCommandMode;

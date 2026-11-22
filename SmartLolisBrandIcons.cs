@@ -33,6 +33,7 @@ namespace VPet.Plugin.SmartLolis
             Sources["replicate"] = Asset("replicate");
             Sources["pollinations"] = Asset("pollinations");
             Sources["edenai"] = "https://www.edenai.co/favicon.ico";
+            Sources["player2"] = "https://player2.game/icons/apple-touch-icon.png";
         }
         private static readonly Dictionary<string, string> Sources = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -87,14 +88,14 @@ namespace VPet.Plugin.SmartLolis
             return brand;
         }
 
-        internal static void Decorate(Button button)
+        internal static void Decorate(Button button, string provider = null)
         {
             string text = button.Content as string;
             if (button.Content is StackPanel existing)
                 foreach (var child in existing.Children) if (child is TextBlock label) text = label.Text;
             if (text == null) return;
             if (!Enabled) { button.Content = text; return; }
-            string brand = Brand(button.Tag?.ToString() ?? text, false);
+            string brand = Brand(provider ?? button.Tag?.ToString() ?? text, false);
             if (brand != null) button.Content = Label(text, brand);
         }
 
@@ -102,6 +103,7 @@ namespace VPet.Plugin.SmartLolis
         {
             object version = new object(); image.Tag = version;
             image.Source = null; image.Visibility = Visibility.Collapsed;
+            if (string.Equals(provider, "Player2", StringComparison.OrdinalIgnoreCase)) return;
             if (!Enabled) return;
             string brand = Brand(model, true) ?? Brand(provider, false);
             string url = null;
@@ -148,7 +150,7 @@ namespace VPet.Plugin.SmartLolis
 
         internal static async void DecorateCustom(Button button, string apiUrl)
         {
-            Decorate(button);
+            Decorate(button, "Custom");
             if (!Enabled || button.Content is not StackPanel panel || panel.Children[0] is not Image image) return;
             if (IsRelay(apiUrl))
             {

@@ -102,14 +102,16 @@ namespace VPet.Plugin.SmartLolis
                         {
                             string clean = SmartLolisService.StripActionTags(delta);
                             if (!string.IsNullOrWhiteSpace(clean))
+                            {
                                 streamingSay.UpdateText(clean);
+                            }
                         });
 
-                        ExecuteLlmActions(fullResponse);
                         string finalClean = SmartLolisService.StripActionTags(fullResponse);
                         if (!string.IsNullOrWhiteSpace(finalClean) && finalClean != fullResponse)
                             streamingSay.UpdateAllText(finalClean);
                         streamingSay.FinishGenerate();
+                        await ExecuteAfterShopSpeechAsync(EnsureExplicitShopAction(content, fullResponse));
 
                     }
                     catch (Exception ex)
@@ -132,7 +134,7 @@ namespace VPet.Plugin.SmartLolis
                         string response = await _plugin.LlmService.SendMessageAsync(content);
                         string cleanResponse = SmartLolisService.StripActionTags(response);
                         DisplayThinkToSayRnd(string.IsNullOrWhiteSpace(cleanResponse) ? "(No response)" : cleanResponse);
-                        ExecuteLlmActions(response);
+                        await ExecuteAfterShopSpeechAsync(EnsureExplicitShopAction(content, response));
 
                     }
                     catch (Exception ex)
@@ -717,6 +719,12 @@ namespace VPet.Plugin.SmartLolis
 
         private bool TryHandleCommandMode(string content)
         {
+            if (!_plugin.PluginSettings.EnableCommandMode)
+            {
+                _pendingSelection = null;
+                _pendingItemSelection = null;
+                return false;
+            }
             if (_pendingSelection != null)
             {
                 string pendingNormalized = NormalizeCommandText(content);
@@ -741,6 +749,12 @@ namespace VPet.Plugin.SmartLolis
                     return true;
                 }
 
+                if (!ContainsItemIntent(pendingNormalized) && FindFoodMatch(content, _pendingItemSelection.Options) == null &&
+                    !new[] { "любой", "любая", "первый", "any", "random" }.Contains(content.Trim().ToLowerInvariant()))
+                {
+                    _pendingItemSelection = null;
+                    return false;
+                }
                 if (TryResolvePendingItemSelection(content, pendingNormalized))
                     return true;
             }
@@ -792,6 +806,13 @@ namespace VPet.Plugin.SmartLolis
             return false;
         }
 
+        private string ShopText(string ru, string en, string zh) => _plugin.PluginSettings.UiLanguage == "ru" ? ru : _plugin.PluginSettings.UiLanguage == "zh" ? zh : en;
+
+        private void ShowShopChoices(List<Food> items)
+        {
+            SpeakLocalResponse($"Sure. Which {GetItemCategoryLabel(items)} do you want: {string.Join(", ", items.Select(i => i.TranslateName))}?");
+        }
+
         private bool TryHandleItemCommand(string originalText, string normalizedText)
         {
             List<Food> allItems = GetAvailableFoods();
@@ -830,7 +851,7 @@ namespace VPet.Plugin.SmartLolis
 
             string categoryLabel = GetItemCategoryLabel(categoryItems);
             _pendingItemSelection = new PendingItemSelection(categoryLabel, categoryItems);
-            SpeakLocalResponse($"Sure. Which {categoryLabel} do you want: {string.Join(", ", categoryItems.Select(i => i.TranslateName))}?");
+            ShowShopChoices(categoryItems);
             return true;
         }
 
@@ -944,7 +965,7 @@ namespace VPet.Plugin.SmartLolis
             Food match = FindFoodMatch(originalText, _pendingItemSelection.Options);
             if (match == null)
             {
-                SpeakLocalResponse($"I didn't catch the item name. Available: {string.Join(", ", _pendingItemSelection.Options.Select(i => i.TranslateName))}.");
+                ShowShopChoices(_pendingItemSelection.Options);
                 return true;
             }
 
@@ -1018,6 +1039,21 @@ namespace VPet.Plugin.SmartLolis
 
             foreach (var action in actions)
             {
+                if (action.Type == LlmActionType.Offer)
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        var matches = GetAvailableFoods().Where(f => string.Equals(f.TranslateName?.Trim(), action.Name, StringComparison.OrdinalIgnoreCase) || string.Equals(f.Name?.Trim(), action.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+                        if (matches.Count != 1)
+                        {
+                            SmartLolisLog.Info("Shop offer rejected: item unavailable or ambiguous.");
+                            SpeakLocalResponse(ShopText("Такого товара не нашла в магазине. Назови настоящий товар.", "That item is not available in the shop. Please name an actual item.", "商店中未找到该商品，请指定实际商品。"));
+                            return;
+                        }
+                        TakeItem(matches[0], false);
+                    });
+                    continue;
+                }
                 if (action.Type == LlmActionType.Implement)
                 {
                     if (_plugin.PluginSettings.EnableCoding) ExecuteCodingTask(_lastUserText);
@@ -1178,6 +1214,7 @@ namespace VPet.Plugin.SmartLolis
                     SmartLolisCodingTask.CheckFolder(_plugin.PluginSettings.CodingProjectFolder);
                     if (SmartLolisCodingTask.FindCli() == null) throw new InvalidOperationException(T("Установи расширение Kilo Code.", "Install the Kilo Code extension.", "请安装 Kilo Code 扩展。"));
                     var selected = _plugin.PluginSettings.GetActiveLlmConfig();
+                    if (_plugin.PluginSettings.IsPlayer2) throw new InvalidOperationException(T("Player2 выбирает модель в приложении и не поддерживается мостом Kilo для вайб-кодинга. Выбери другой LLM-провайдер.", "Player2 app-selected models are not supported by the Kilo coding bridge. Select another LLM provider.", "Kilo 编程桥接不支持 Player2 应用选择的模型，请选择其他 LLM 提供商。"));
                     var codingModel = new LlmProviderConfig { ApiUrl = selected.ApiUrl, ApiKey = selected.ApiKey, Model = selected.Model };
                     SmartLolisCodingTask.BuildModelConfig(codingModel);
                     if (useActivity && work == null) throw new InvalidOperationException(T("Выбранное занятие не найдено. Выбери занятие в настройках вайб-кодинга.", "Selected activity not found. Choose an activity in Vibe coding settings.", "未找到所选活动，请在编程设置中选择活动。"));
@@ -1410,7 +1447,7 @@ namespace VPet.Plugin.SmartLolis
             return allItems;
         }
 
-        private void TakeItem(Food item)
+        private void TakeItem(Food item, bool directCommand = true)
         {
             _pendingItemSelection = null;
             string error = null;
@@ -1420,9 +1457,9 @@ namespace VPet.Plugin.SmartLolis
             {
                 if (_plugin.MW.Set.EnableFunction)
                 {
-                    if (item.Price >= 10 && item.Price >= _plugin.MW.Core.Save.Money)
+                    if (item.Price < 0 || item.Price > _plugin.MW.Core.Save.Money)
                     {
-                        error = $"You don't have enough money for {item.TranslateName}.";
+                        error = $"INSUFFICIENT_FUNDS: item={item.TranslateName}; price={item.Price}; balance={_plugin.MW.Core.Save.Money}. The shop is open. No purchase was made because there is not enough money.";
                         return;
                     }
 
@@ -1432,22 +1469,136 @@ namespace VPet.Plugin.SmartLolis
                         return;
                     }
 
-                    _plugin.MW.TakeItem(item);
+                    double moneyBefore = _plugin.MW.Core.Save.Money;
+                    _plugin.MW.Core.Save.Money -= item.Price;
+                    try { _plugin.MW.TakeItem(item); }
+                    catch (Exception ex)
+                    {
+                        _plugin.MW.Core.Save.Money = moneyBefore;
+                        SmartLolisLog.Error("Shop item application failed; payment restored.", ex);
+                        error = ShopText("Не удалось применить товар. Оплата возвращена.", "Could not use the item. Payment restored.", "无法使用商品，费用已退还。");
+                        return;
+                    }
                 }
 
-                _plugin.MW.DisplayFoodAnimation(item.GetGraph(), item.ImageSource);
+                _plugin.MW.TakeItemHandle(item, 1, "smartlolis");
+                string foodGraph = item.GetGraph();
+                var animation = _plugin.MW.Core.Graph.FindGraph(foodGraph, GraphInfo.AnimatType.Single, _plugin.MW.Core.Save.Mode);
+                SmartLolisLog.Info($"Shop animation: item={item.Name}, graph={foodGraph}, available={animation != null}, image={item.ImageSource != null}");
+                if (animation != null)
+                {
+                    // Use the actual item animation directly; DisplayFoodAnimation's global
+                    // showeatanm flag can remain false after another animation interrupts it.
+                    _plugin.MW.Main.Display(foodGraph, item.ImageSource, () =>
+                    {
+                        SmartLolisLog.Info("Shop animation completed: " + foodGraph);
+                        _plugin.MW.Main.DisplayToNomal();
+                    });
+                }
+                else
+                    SmartLolisLog.Info("Shop: this pet has no animation for the item's graph in its current mode.");
                 success = true;
             });
 
             if (success)
             {
                 _plugin.LlmService?.SetRecentAction($"Used item: {item.TranslateName}.");
-                SpeakLocalResponse($"Okay, taking {item.TranslateName}.");
+                SmartLolisLog.Info("Shop item use completed: " + item.Name);
+                if (directCommand) SpeakShopResponse($"Okay, taking {item.TranslateName}.");
+                else DescribeShopResult($"Successfully paid {item.Price} and used {item.TranslateName}.", ShopText("Готово, использую: ", "Done, using: ", "已使用：") + item.TranslateName);
             }
             else
             {
                 _plugin.LlmService?.SetRecentAction(error ?? $"Failed to use item: {item.TranslateName}.");
-                SpeakLocalResponse(error ?? $"I couldn't use {item.TranslateName}.");
+                string fallback = error?.StartsWith("INSUFFICIENT_FUNDS:", StringComparison.Ordinal) == true
+                    ? ShopText("На ", "We don't have enough money for ", "钱不够买 ") + item.TranslateName + ShopText(" пока не хватает денег.", ".", "。")
+                    : ShopText("Не получилось взять ", "Couldn't get ", "未能购买 ") + item.TranslateName;
+                DescribeShopResult(error ?? $"Failed to use {item.TranslateName}.", fallback);
+            }
+        }
+
+        private string EnsureExplicitShopAction(string userRequest, string response)
+        {
+            var actions = SmartLolisService.ExtractActions(response);
+            if (actions.Count > 0) return response;
+            // Only a direct purchase request with an unambiguous real item may
+            // recover a missing LLM tag. Never infer purchases from assistant prose.
+            if (!System.Text.RegularExpressions.Regex.IsMatch(userRequest ?? "", @"^\s*(?:пожалуйста\s+)?(?:купи|купить|покупай|buy|purchase|买|购买)(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                SmartLolisLog.Info("LLM reply contains no executable shop action.");
+                return response;
+            }
+            Food item = null;
+            Dispatcher.Invoke(() => item = FindFoodMatch(userRequest, GetAvailableFoods()));
+            if (item == null) return response;
+            string name = item.Name;
+            if (string.IsNullOrWhiteSpace(name) || name.Contains(']')) return response;
+            SmartLolisLog.Info("Shop: recovered missing action for explicit user purchase: " + name);
+            return response + " [action:offer:" + name + "]";
+        }
+
+        private async Task ExecuteAfterShopSpeechAsync(string response)
+        {
+            bool shopping = SmartLolisService.ExtractActions(response).Any(a => a.Type == LlmActionType.Offer);
+            if (!shopping) { ExecuteLlmActions(response); return; }
+            SmartLolisLog.Info("Shop action queued until speech completes.");
+            var ended = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Action onEnd = () => ended.TrySetResult(true);
+            Dispatcher.Invoke(() => _plugin.MW.Main.MsgBar.EndAction += onEnd);
+            try
+            {
+                // EndAction fires after the speech bubble closes; a queued SayRnd
+                // must finish before the item animation is allowed to start.
+                if (await Task.WhenAny(ended.Task, Task.Delay(TimeSpan.FromSeconds(90))) != ended.Task)
+                {
+                    SmartLolisLog.Info("Shop action skipped: speech did not finish within 90 seconds.");
+                    return;
+                }
+                EndThinkingWithoutSpeechAnimation(() => ExecuteLlmActions(response));
+            }
+            finally { Dispatcher.Invoke(() => _plugin.MW.Main.MsgBar.EndAction -= onEnd); }
+        }
+
+        private void EndThinkingWithoutSpeechAnimation(Action next)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (_plugin.MW.Main.DisplayType.Name == "think")
+                {
+                    var endings = _plugin.MW.Core.Graph.FindGraphs("think", GraphInfo.AnimatType.C_End, _plugin.MW.Core.Save.Mode);
+                    if (endings.Count > 0)
+                    {
+                        _plugin.MW.Main.Display(endings[0], () => Dispatcher.Invoke(() =>
+                        {
+                            _plugin.MW.Main.DisplayToNomal();
+                            next();
+                        }));
+                        return;
+                    }
+                    _plugin.MW.Main.DisplayToNomal();
+                }
+                next();
+            });
+        }
+
+        private void SpeakShopResponse(string text)
+        {
+            // No random speech animation: it would replace the item's hold/eat animation.
+            Dispatcher.Invoke(() => _plugin.MW.Main.Say(text));
+        }
+
+        private async void DescribeShopResult(string result, string fallback)
+        {
+            try
+            {
+                if (!_plugin.PluginSettings.EnableLlm) { SpeakShopResponse(fallback); return; }
+                string response = await _plugin.LlmService.DescribeShopResultAsync(result + " Reply language: " + _plugin.PluginSettings.UiLanguage);
+                SpeakShopResponse(string.IsNullOrWhiteSpace(response) ? fallback : response);
+            }
+            catch (Exception ex)
+            {
+                SmartLolisLog.Error("Shop result narration failed.", ex);
+                SpeakShopResponse(fallback);
             }
         }
 
@@ -1515,6 +1666,7 @@ namespace VPet.Plugin.SmartLolis
                 .OrderByDescending(x => x.Score)
                 .ToList();
 
+            if (ranked.Count > 1 && ranked[0].Score == ranked[1].Score) return null;
             return ranked.FirstOrDefault()?.Item;
         }
 

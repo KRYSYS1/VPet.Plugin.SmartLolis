@@ -25,6 +25,8 @@ namespace VPet.Plugin.SmartLolis
         private string _persistPath;
         private Func<IGameSave> _getPetStats;
         private Func<string> _getAvailableWorks;
+        private Func<string> _getShopCatalog;
+        public void SetShopCatalogProvider(Func<string> provider) => _getShopCatalog = provider;
         private string _lastLlmResponseText = string.Empty;
 
         public SmartLolisService(SmartLolisSettings settings)
@@ -340,7 +342,7 @@ namespace VPet.Plugin.SmartLolis
             };
 
             var config = _settings.GetActiveLlmConfig();
-            using var request = _llmProvider.BuildRequest(
+            using var request = _settings.IsPlayer2 ? Player2Provider.Chat(compressMessages, "", 512, _settings.Player2GameId, _settings.Player2ApiUrl) : _llmProvider.BuildRequest(
                 config.ApiUrl,
                 compressMessages,
                 "",
@@ -431,17 +433,18 @@ namespace VPet.Plugin.SmartLolis
 
             _settings.EnsureDefaults();
             var groqConfig = _settings.LlmProviderConfigs.TryGetValue("Groq", out var cfg) ? cfg : new LlmProviderConfig();
-            if (string.IsNullOrWhiteSpace(groqConfig.ApiKey))
+            if (!_settings.IsPlayer2 && string.IsNullOrWhiteSpace(groqConfig.ApiKey))
                 throw new Exception("Set your Groq API key in Smart Lolis Settings first. Voice transcription still uses Groq.");
 
             SmartLolisLog.Info($"Groq transcription started. Audio bytes: {audioData.Length}");
 
-            using var request = _groqProvider.BuildTranscriptionRequest(audioData, fileName, groqConfig.ApiKey);
-            using var response = await _httpClient.SendAsync(request);
+            using var request = _settings.IsPlayer2 ? BuildPlayer2Transcription(audioData) : _groqProvider.BuildTranscriptionRequest(audioData, fileName, groqConfig.ApiKey);
+            using var response = await (Player2Provider.IsRequest(request) ? Player2Provider.Client : _httpClient).SendAsync(request);
             string body = await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
             {
+                if (_settings.IsPlayer2) throw new Exception(Player2Provider.Error((int)response.StatusCode));
                 SmartLolisLog.Error($"Groq transcription returned {(int)response.StatusCode} {response.ReasonPhrase}.{Environment.NewLine}{body}");
                 throw new Exception(_groqProvider.ParseError(body));
             }
@@ -451,20 +454,46 @@ namespace VPet.Plugin.SmartLolis
             return text;
         }
 
+        private HttpRequestMessage BuildPlayer2Transcription(byte[] audio)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, Player2Provider.LocalBase(_settings.Player2ApiUrl) + "/stt/whisper/audio/transcriptions");
+            try
+            {
+                Player2Provider.Authorize(request, _settings.Player2GameId);
+                var body = new MultipartFormDataContent();
+                request.Content = body;
+                body.Add(new StringContent("whisper-1"), "model");
+                body.Add(new StringContent("json"), "response_format");
+                var file = new ByteArrayContent(audio);
+                file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("audio/wav");
+                body.Add(file, "file", "smartlolis-mic.wav");
+                return request;
+            }
+            catch { request.Dispose(); throw; }
+        }
+
         private async Task<string> SendStandardRequestAsync(HttpRequestMessage request)
         {
-            using var response = await _httpClient.SendAsync(request);
+            using var response = await (Player2Provider.IsRequest(request) ? Player2Provider.Client : _httpClient).SendAsync(request);
             string body = await response.Content.ReadAsStringAsync();
             if (!response.IsSuccessStatusCode)
             {
+                if (Player2Provider.IsRequest(request)) throw new Exception(Player2Provider.Error((int)response.StatusCode));
                 SmartLolisLog.Error($"{GetLlmProviderName()} returned {(int)response.StatusCode} {response.ReasonPhrase}.{Environment.NewLine}{body}");
                 throw new Exception(ParseLlmError(body));
             }
-            return ParseLlmResponse(body);
+            string answer = ParseLlmResponse(body);
+            return _settings.EnableNarrator ? answer : SmartLolisNarrationFilter.Clean(answer);
         }
 
         private async Task<string> SendStreamingRequestAsync(HttpRequestMessage request, Action<string> onPartialResponse)
         {
+            if (Player2Provider.IsRequest(request))
+            {
+                string result = await SendStandardRequestAsync(request);
+                onPartialResponse?.Invoke(result);
+                return result;
+            }
             using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             if (!response.IsSuccessStatusCode)
             {
@@ -474,6 +503,7 @@ namespace VPet.Plugin.SmartLolis
             }
 
             var sb = new StringBuilder();
+            var narrationFilter = _settings.EnableNarrator ? null : new SmartLolisNarrationFilter();
             using var stream = await response.Content.ReadAsStreamAsync();
             using var reader = new StreamReader(stream);
             string line;
@@ -489,6 +519,7 @@ namespace VPet.Plugin.SmartLolis
                 string delta = ParseLlmStreamEvent(data);
                 if (!string.IsNullOrEmpty(delta))
                 {
+                    if (narrationFilter != null) delta = narrationFilter.Feed(delta);
                     sb.Append(delta);
                     onPartialResponse?.Invoke(delta);
                 }
@@ -499,6 +530,7 @@ namespace VPet.Plugin.SmartLolis
 
         private HttpRequestMessage BuildLlmRequest(IReadOnlyList<ConversationMessage> snapshot)
         {
+            if (_settings.IsPlayer2) return Player2Provider.Chat(snapshot, BuildEffectiveSystemPrompt(), _settings.MaxTokens, _settings.Player2GameId, _settings.Player2ApiUrl);
             var config = _settings.GetActiveLlmConfig();
             return _llmProvider.BuildRequest(
                 config.ApiUrl,
@@ -510,6 +542,17 @@ namespace VPet.Plugin.SmartLolis
                 config.ApiKey);
         }
 
+        public async Task<string> DescribeShopResultAsync(string result)
+        {
+            var messages = new[] { new ConversationMessage { Role = "user", Content = "Actual game shop result: " + result } };
+            string prompt = BuildEffectiveSystemPrompt() + "\n\nTRANSACTION RESULT REACTION ONLY: The supplied game result is authoritative. Reply briefly in character, explicitly stating the actual reason. INSUFFICIENT_FUNDS means the shop is OPEN but the balance is too low: mention the item and that we don't have enough money. Never replace this with shop closed/unavailable, permission disabled, or another invented cause. If successful, acknowledge the real purchase. This is a result notification, not a command: no action tags, new purchases, or confirmation questions. Correct any earlier shop-closed claim; that was not a real game state.";
+            var config = _settings.GetActiveLlmConfig();
+            using var request = _settings.IsPlayer2
+                ? Player2Provider.Chat(messages, prompt, _settings.MaxTokens, _settings.Player2GameId, _settings.Player2ApiUrl)
+                : _llmProvider.BuildRequest(config.ApiUrl, messages, prompt, config.Model, _settings.MaxTokens, false, config.ApiKey);
+            return StripActionTags(await SendStandardRequestAsync(request));
+        }
+
         private string BuildEffectiveSystemPrompt()
         {
             string basePrompt = string.IsNullOrWhiteSpace(_settings.SystemPrompt)
@@ -519,6 +562,12 @@ namespace VPet.Plugin.SmartLolis
             basePrompt += _settings.EnableNarrator
                 ? "\n\nNARRATOR MODE is ON: your spoken words must be plain text only. Short scene/action descriptions (what you do, how you react) must be wrapped in *asterisks* as separate stage directions, e.g. *Замирает от удивления*, *tilts head curiously*. Keep each narration 2-5 words, third person, and never put spoken dialogue inside asterisks. Narration is voiced by a different narrator voice, so don't read it aloud in your speech."
                 : "\n\nNever use *asterisks* or stage directions in your replies — output only plain spoken words.";
+            basePrompt += "\n\nSHOP: You CAN choose, buy and use real shop items yourself, independently of the command-mode toggle. That toggle only controls the simple direct-command handler, NOT your shopping ability. When shopping fits the conversation, the user's request, or your needs, choose one real item and emit [action:offer:EXACT ITEM NAME] to buy/use it immediately without confirmation. Speak naturally about what you want or are about to get; do not claim success until the actual game result arrives. Never invent items. Mention a few examples or your own choice rather than reciting the entire catalog unless asked. NEVER say automatic purchases are disabled or the shop is closed: those earlier claims were incorrect. If a transaction fails, explain its actual cause, especially insufficient funds.";
+            if (_getShopCatalog != null)
+            {
+                try { basePrompt += "\nCURRENT SHOP CATALOG:\n" + _getShopCatalog(); }
+                catch { basePrompt += "\nShop catalog unavailable. Do not offer any purchase."; }
+            }
 
             if (_settings.EnableCoding)
                 basePrompt += "\n\nPROGRAMMER MODE: when explicitly asked to create a NEW file or write code into a file, reply briefly with [action:implement]. Do not include source code in your reply: the original user request will be sent to Kilo CLI after user confirmation. The pet will do Copywriting while it creates new files in an isolated directory and imports them into the user-selected VS Code project. Existing files cannot be overwritten. Never claim completion before the task finishes. When asked just to open VS Code use [action:code]; to open the selected project use [action:project]. No arbitrary paths or terminal commands. No project file contents are sent automatically. Do not emit any other action tags alongside [action:implement].";
@@ -632,7 +681,7 @@ namespace VPet.Plugin.SmartLolis
         {
             if (string.IsNullOrWhiteSpace(text))
                 return text;
-            return System.Text.RegularExpressions.Regex.Replace(text, @"\[action:start:[^\]]+\]|\[action:stop\]|\[action:draw:[^\]]+\]|\[action:open:[^\]]+\]|\[action:see\]|\[action:code\]|\[action:project\]|\[action:implement\]", "").Trim();
+            return System.Text.RegularExpressions.Regex.Replace(text, @"\[action:start:[^\]]+\]|\[action:stop\]|\[action:draw:[^\]]+\]|\[action:open:[^\]]+\]|\[action:offer:[^\]]+\]|\[action:see\]|\[action:code\]|\[action:project\]|\[action:implement\]", "").Trim();
         }
 
         public static List<LlmAction> ExtractActions(string text)
@@ -640,6 +689,8 @@ namespace VPet.Plugin.SmartLolis
             var actions = new List<LlmAction>();
             if (string.IsNullOrWhiteSpace(text))
                 return actions;
+            var offer = System.Text.RegularExpressions.Regex.Match(text, @"\[action:offer:([^\]]+)\]");
+            if (offer.Success) return new List<LlmAction> { new LlmAction { Type = LlmActionType.Offer, Name = offer.Groups[1].Value.Trim() } };
 
             if (text.Contains("[action:implement]"))
                 return new List<LlmAction> { new LlmAction { Type = LlmActionType.Implement } };
@@ -690,7 +741,8 @@ namespace VPet.Plugin.SmartLolis
         See,
         Code,
         Project,
-        Implement
+        Implement,
+        Offer
     }
 
     public class LlmAction

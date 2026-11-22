@@ -18,11 +18,22 @@ namespace VPet.Plugin.SmartLolis
         private readonly SmartLolisSettings _settings;
         private readonly HttpClient _httpClient;
         private readonly MediaPlayer _mediaPlayer = new();
+        private readonly Func<double> _getStereoPan;
+        private System.Windows.Threading.DispatcherTimer _panTimer;
+        private string _playingFile;
 
-        public SmartLolisTtsService(SmartLolisSettings settings)
+        public SmartLolisTtsService(SmartLolisSettings settings, Func<double> getStereoPan = null)
         {
             _settings = settings;
+            _getStereoPan = getStereoPan;
             _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+            _mediaPlayer.MediaEnded += (_, _) => FinishPlayback();
+            if (Application.Current != null) Application.Current.Exit += (_, _) => FinishPlayback();
+            _mediaPlayer.MediaFailed += (_, e) =>
+            {
+                SmartLolisLog.Error("TTS media playback failed.", e.ErrorException);
+                FinishPlayback();
+            };
         }
 
         public async Task SpeakAsync(string text)
@@ -77,6 +88,9 @@ namespace VPet.Plugin.SmartLolis
 
             switch (provider.ToLowerInvariant())
             {
+                case "player2":
+                    await SpeakWithPlayer2Async(text, voiceOverride);
+                    break;
                 case "local windows":
                     await SpeakWithLocalWindowsAsync(text, voiceOverride);
                     break;
@@ -119,6 +133,21 @@ namespace VPet.Plugin.SmartLolis
                 result.Add((text.Substring(lastIndex), false));
 
             return result;
+        }
+
+        private async Task SpeakWithPlayer2Async(string text, string voiceOverride)
+        {
+            var body = new Dictionary<string, object> { ["text"] = text, ["play_in_app"] = false, ["speed"] = 1.0, ["audio_format"] = "mp3" };
+            string voice = voiceOverride ?? _settings.Player2VoiceId;
+            if (!string.IsNullOrWhiteSpace(voice)) body["voice_ids"] = new[] { voice.Trim() };
+            using var request = new HttpRequestMessage(HttpMethod.Post, Player2Provider.LocalBase(_settings.Player2ApiUrl) + "/tts/speak");
+            Player2Provider.Authorize(request, _settings.Player2GameId);
+            request.Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
+            using var response = await Player2Provider.Client.SendAsync(request);
+            if (!response.IsSuccessStatusCode) throw new InvalidOperationException(Player2Provider.Error((int)response.StatusCode));
+            var json = Newtonsoft.Json.Linq.JObject.Parse(await response.Content.ReadAsStringAsync());
+            string data = json.Value<string>("data");
+            await PlayAudioAsync(Player2Provider.DecodeAudio(data), "mp3");
         }
 
         private async Task SpeakWithLocalWindowsAsync(string text, string voiceOverride = null)
@@ -546,13 +575,47 @@ namespace VPet.Plugin.SmartLolis
 
             await Application.Current.Dispatcher.InvokeAsync(() =>
             {
-                _mediaPlayer.Stop();
+                FinishPlayback();
+                _playingFile = tempFile;
                 _mediaPlayer.Volume = Math.Clamp(_settings.TtsVolume, 0, 100) / 100.0;
+                UpdatePan(false);
                 _mediaPlayer.Open(new Uri(tempFile));
                 _mediaPlayer.Play();
+                _panTimer ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(80),
+                    System.Windows.Threading.DispatcherPriority.Background, (_, _) => UpdatePan(true), Application.Current.Dispatcher);
+                _panTimer.Start();
             });
 
             SmartLolisLog.Info("MediaPlayer started playback.");
+        }
+
+        private void UpdatePan(bool smooth)
+        {
+            double target = 0;
+            if (_settings.EnableStereoPan)
+            {
+                try { target = _getStereoPan?.Invoke() ?? 0; }
+                catch { target = 0; }
+            }
+            if (!double.IsFinite(target)) target = 0;
+            target = Math.Clamp(target, -0.85, 0.85);
+            _mediaPlayer.Balance = smooth && _settings.EnableStereoPan
+                ? _mediaPlayer.Balance + (target - _mediaPlayer.Balance) * 0.35 : target;
+        }
+
+        private void FinishPlayback()
+        {
+            _panTimer?.Stop();
+            _mediaPlayer.Stop();
+            _mediaPlayer.Close();
+            string file = _playingFile;
+            _playingFile = null;
+            if (file != null)
+            {
+                try { File.Delete(file); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
 
         private static string GetGoogleLanguageCode(string voiceName)
