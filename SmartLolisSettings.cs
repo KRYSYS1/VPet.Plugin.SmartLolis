@@ -64,6 +64,10 @@ namespace VPet.Plugin.SmartLolis
         public string NarratorVoiceId { get; set; } = "";
         public bool EnableCommandMode { get; set; } = true;
         public bool EnableVoiceInputButton { get; set; } = true;
+        public string SttProvider { get; set; } = "Windows";
+        public string OpenAiSttApiKey { get; set; } = "";
+        public string GroqSttApiKey { get; set; } = "";
+        public string VoskModelFolder { get; set; } = "";
         public bool EnableAutoMemoryCompression { get; set; } = true;
         public int MemoryCompressionThreshold { get; set; } = 20;
         public bool EnableInitiative { get; set; } = false;

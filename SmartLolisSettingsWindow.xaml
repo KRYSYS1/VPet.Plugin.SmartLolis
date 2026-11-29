@@ -642,6 +642,47 @@
         </Border>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="15,15,15,0">
+            <ScrollViewer.Template>
+                <ControlTemplate TargetType="ScrollViewer">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Content="{TemplateBinding Content}"
+                                                ContentTemplate="{TemplateBinding ContentTemplate}" />
+                        <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Width="12" Margin="4,0,0,0"
+                                   Orientation="Vertical" Maximum="{TemplateBinding ScrollableHeight}"
+                                   ViewportSize="{TemplateBinding ViewportHeight}"
+                                   Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"
+                                   Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}">
+                            <ScrollBar.Template>
+                                <ControlTemplate TargetType="ScrollBar">
+                                    <Border Background="White" CornerRadius="6">
+                                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                            <Track.DecreaseRepeatButton>
+                                                <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" />
+                                            </Track.DecreaseRepeatButton>
+                                            <Track.IncreaseRepeatButton>
+                                                <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" />
+                                            </Track.IncreaseRepeatButton>
+                                            <Track.Thumb>
+                                                <Thumb MinHeight="24">
+                                                    <Thumb.Template>
+                                                        <ControlTemplate TargetType="Thumb">
+                                                            <Border Background="#DDF1FF" CornerRadius="5" Margin="1" />
+                                                        </ControlTemplate>
+                                                    </Thumb.Template>
+                                                </Thumb>
+                                            </Track.Thumb>
+                                        </Track>
+                                    </Border>
+                                </ControlTemplate>
+                            </ScrollBar.Template>
+                        </ScrollBar>
+                    </Grid>
+                </ControlTemplate>
+            </ScrollViewer.Template>
             <StackPanel>
                 <Border Background="{StaticResource GlassPanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="16" Margin="0,0,0,12">
                     <StackPanel>
@@ -1093,6 +1134,46 @@
                         <TextBlock x:Name="txtStereoPanHint" Text="Voice follows the pet's horizontal position on its monitor. Local Windows speech stays centered." Style="{StaticResource HintStyle}" />
                         <Button x:Name="btnTestTts" Content="TEST TTS" Style="{StaticResource TestTtsButtonStyle}" Click="BtnTestTts_Click" />
                         <TextBlock x:Name="txtTtsTestHint" Text="Runs a direct voice test with the current provider settings." Style="{StaticResource HintStyle}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Background="{StaticResource GlassPanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="txtSttTitle" Text="VOICE INPUT" Style="{StaticResource SectionTitleStyle}" />
+                        <WrapPanel x:Name="panelSttProviders" Margin="0,4,0,0">
+                            <Button Content="Player2" Tag="Player2" Style="{StaticResource ProviderButtonStyle}" Click="BtnSttProvider_Click" />
+                            <Button Content="Windows (Win+H)" Tag="Windows" Style="{StaticResource ProviderButtonActiveStyle}" Click="BtnSttProvider_Click" />
+                            <Button Content="OpenAI" Tag="OpenAI" Style="{StaticResource ProviderButtonStyle}" Click="BtnSttProvider_Click" />
+                            <Button Content="Groq" Tag="Groq" Style="{StaticResource ProviderButtonStyle}" Click="BtnSttProvider_Click" />
+                            <Button Content="Vosk" Tag="Vosk" Style="{StaticResource ProviderButtonStyle}" Click="BtnSttProvider_Click" />
+                        </WrapPanel>
+                        <TextBlock x:Name="txtSttHint" Style="{StaticResource HintStyle}" />
+                        <StackPanel x:Name="panelSttOpenAi" Visibility="Collapsed">
+                            <TextBlock Text="OpenAI API Key" Style="{StaticResource FieldLabelStyle}" />
+                            <PasswordBox x:Name="pwdSttOpenAi" />
+                        </StackPanel>
+                        <StackPanel x:Name="panelSttGroq" Visibility="Collapsed">
+                            <TextBlock Text="Groq API Key" Style="{StaticResource FieldLabelStyle}" />
+                            <PasswordBox x:Name="pwdSttGroq" />
+                        </StackPanel>
+                        <StackPanel x:Name="panelSttVosk" Visibility="Collapsed">
+                            <TextBlock x:Name="txtVoskFolderLabel" Text="Vosk model folder" Style="{StaticResource FieldLabelStyle}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="txtVoskFolder" />
+                                <Button x:Name="btnVoskModels" Grid.Column="1" Content="Vosk models" Click="BtnVoskModels_Click" Style="{StaticResource AzureButtonStyle}" Margin="8,0,0,0" Height="32" Padding="10,4" />
+                            </Grid>
+                            <Button x:Name="btnVoskFolder" Content="Choose folder..." Click="BtnVoskFolder_Click" Style="{StaticResource AzureButtonStyle}" Margin="0,6,0,0" HorizontalAlignment="Left" />
+                        </StackPanel>
+                        <Grid>
+                            <Button x:Name="btnTestStt" Content="TEST SST" Click="BtnTestStt_Click" Style="{StaticResource TestTtsButtonStyle}" />
+                            <TextBox x:Name="txtSttTestResult" Width="1" Height="1" MinWidth="0" MinHeight="0" Opacity="0" Visibility="Collapsed"
+                                     IsHitTestVisible="False" IsTabStop="False" TextChanged="SttWindowsTest_TextChanged" />
+                        </Grid>
+                        <TextBlock x:Name="txtSttTestHint" Style="{StaticResource HintStyle}" />
                     </StackPanel>
                 </Border>
 

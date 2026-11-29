@@ -273,6 +273,11 @@ namespace VPet.Plugin.SmartLolis
             cmbImageGenSize.Text = s.ImageGenSize ?? "1024x1024";
             txtImageGenStyle.Text = s.ImageGenStylePrompt ?? "";
             chkVoiceInputButton.IsChecked = s.EnableVoiceInputButton;
+            _currentSttProvider = s.SttProvider is "Player2" or "OpenAI" or "Groq" or "Vosk" ? s.SttProvider : "Windows";
+            pwdSttOpenAi.Password = s.OpenAiSttApiKey ?? "";
+            pwdSttGroq.Password = s.GroqSttApiKey ?? "";
+            txtVoskFolder.Text = s.VoskModelFolder ?? "";
+            UpdateSttUi();
             chkAutoMemoryCompression.IsChecked = s.EnableAutoMemoryCompression;
             txtCompressionThreshold.Text = (s.MemoryCompressionThreshold > 0 ? s.MemoryCompressionThreshold : 20).ToString();
             chkInitiative.IsChecked = s.EnableInitiative;
@@ -452,6 +457,7 @@ namespace VPet.Plugin.SmartLolis
             s.ImageGenSize = cmbImageGenSize.Text;
             s.ImageGenStylePrompt = txtImageGenStyle.Text;
             s.EnableVoiceInputButton = chkVoiceInputButton.IsChecked ?? true;
+            ReadSttSettings(s);
             s.EnableAutoMemoryCompression = chkAutoMemoryCompression.IsChecked ?? false;
 
             if (int.TryParse(txtCompressionThreshold.Text, out int threshold) && threshold > 0)
@@ -640,6 +646,7 @@ namespace VPet.Plugin.SmartLolis
             s.ImageGenSize = cmbImageGenSize.Text;
             s.ImageGenStylePrompt = txtImageGenStyle.Text;
             s.EnableVoiceInputButton = chkVoiceInputButton.IsChecked ?? true;
+            ReadSttSettings(s);
             s.EnableAutoMemoryCompression = chkAutoMemoryCompression.IsChecked ?? false;
 
             if (int.TryParse(txtCompressionThreshold.Text, out int threshold) && threshold > 0)
@@ -903,7 +910,7 @@ namespace VPet.Plugin.SmartLolis
         private void UpdateBrandIcons()
         {
             SmartLolisBrandIcons.Enabled = chkProviderIcons.IsChecked ?? true;
-            foreach (var button in _llmProviderButtons.Concat(_ttsProviderButtons).Concat(_imageGenProviderButtons)) SmartLolisBrandIcons.Decorate(button);
+            foreach (var button in _llmProviderButtons.Concat(_ttsProviderButtons).Concat(_imageGenProviderButtons).Concat(panelSttProviders.Children.OfType<Button>())) SmartLolisBrandIcons.Decorate(button);
             foreach (var combo in new[] { cmbLlmModel, cmbImageGenModel, cmbOpenAiTtsModel }) SmartLolisBrandIcons.DecorateModels(combo);
             UpdateModelFieldIcons();
         }
@@ -1515,6 +1522,132 @@ namespace VPet.Plugin.SmartLolis
             ApplyLocalization("ru");
         }
 
+        private string _currentSttProvider = "Windows";
+        private readonly SmartLolisSpeechInput _sttTest = new();
+        private bool _sttTestRunning;
+
+        private void ReadSttSettings(SmartLolisSettings settings)
+        {
+            settings.SttProvider = _currentSttProvider;
+            settings.OpenAiSttApiKey = pwdSttOpenAi.Password.Trim();
+            settings.GroqSttApiKey = pwdSttGroq.Password.Trim();
+            settings.VoskModelFolder = txtVoskFolder.Text.Trim();
+        }
+
+        private void BtnSttProvider_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { Tag: string provider }) return;
+            _currentSttProvider = provider;
+            txtSttTestResult.Visibility = Visibility.Collapsed;
+            UpdateSttUi();
+            CheckDirty();
+        }
+
+        private void UpdateSttUi()
+        {
+            if (panelSttVosk == null) return;
+            string provider = _currentSttProvider;
+            foreach (Button button in panelSttProviders.Children)
+                button.Style = (Style)FindResource(Equals(button.Tag, provider) ? "ProviderButtonActiveStyle" : "ProviderButtonStyle");
+            panelSttOpenAi.Visibility = provider == "OpenAI" ? Visibility.Visible : Visibility.Collapsed;
+            panelSttGroq.Visibility = provider == "Groq" ? Visibility.Visible : Visibility.Collapsed;
+            panelSttVosk.Visibility = provider == "Vosk" ? Visibility.Visible : Visibility.Collapsed;
+            txtSttTitle.Text = _currentUiLanguage switch { "ru" => "ГОЛОСОВОЙ ВВОД", "zh" => "语音输入", _ => "VOICE INPUT" };
+            txtSttTestHint.Text = SttText("Результат теста появится вверху окна и не отправится в чат.", "Test results appear at the top and are not sent to chat.", "测试结果显示在窗口顶部，不会发送到聊天。");
+            UpdateSttTestButton();
+            txtVoskFolderLabel.Text = _currentUiLanguage switch { "ru" => "Папка модели Vosk", "zh" => "Vosk 模型文件夹", _ => "Vosk model folder" };
+            btnVoskFolder.Content = _currentUiLanguage switch { "ru" => "Выбрать папку...", "zh" => "选择文件夹...", _ => "Choose folder..." };
+            btnVoskModels.Content = _currentUiLanguage switch { "ru" => "↗ Модели Vosk", "zh" => "↗ Vosk 模型", _ => "↗ Vosk models" };
+            string model = provider == "OpenAI" ? "whisper-1" : "whisper-large-v3-turbo";
+            txtSttHint.Text = (provider, _currentUiLanguage) switch
+            {
+                ("Player2", _) => SttText("Запусти Player2. Используются адрес и Game Client ID из настроек Player2, отдельный API-ключ не нужен. Нажми микрофон для записи и ещё раз для распознавания.", "Run Player2. Uses the configured Player2 address and Game Client ID; no separate API key is needed. Click the mic to record, then again to transcribe.", "请运行 Player2。使用已配置的 Player2 地址和 Game Client ID，无需单独的 API 密钥。点击麦克风录音，再点一次识别。"),
+                ("Windows", "ru") => "Микрофон открывает голосовой ввод Windows (Win+H), как раньше.",
+                ("Windows", "zh") => "麦克风按钮启动 Windows 语音输入 (Win+H)。",
+                ("Windows", _) => "The microphone button opens Windows voice typing (Win+H).",
+                ("Vosk", "ru") => "Выбери распакованную модель нужного языка. Нажми микрофон для записи, ещё раз для распознавания. Аудио обрабатывается локально.",
+                ("Vosk", "zh") => "选择已解压的语言模型。点击麦克风录音，再点一次识别。音频在本地处理。",
+                ("Vosk", _) => "Select an extracted model for your language. Click the mic to record, then click again to transcribe locally.",
+                (_, "ru") => $"Нажми микрофон для записи и ещё раз для отправки аудио в {provider} ({model}). Используется отдельный ключ STT.",
+                (_, "zh") => $"点击麦克风录音，再点一次将音频发送到 {provider} ({model})。使用独立的 STT 密钥。",
+                _ => $"Click the mic to record, then again to send audio to {provider} ({model}). Uses a separate STT API key."
+            };
+        }
+
+        private string SttText(string ru, string en, string zh) => _currentUiLanguage == "ru" ? ru : _currentUiLanguage == "zh" ? zh : en;
+
+        private void UpdateSttTestButton()
+        {
+            btnTestStt.IsEnabled = !_sttTestRunning || _sttTest.IsRecording;
+            btnTestStt.Content = !_sttTestRunning ? SttText("ТЕСТ SST", "TEST SST", "测试 SST")
+                : _sttTest.IsRecording ? SttText("ЗАВЕРШИТЬ ЗАПИСЬ", "FINISH RECORDING", "完成录音")
+                : SttText("РАСПОЗНАВАНИЕ…", "RECOGNIZING…", "正在识别…");
+        }
+
+        private async void BtnTestStt_Click(object sender, RoutedEventArgs e)
+        {
+            if (_sttTestRunning) { _sttTest.Stop(); return; }
+            string provider = _currentSttProvider;
+            txtSttTestResult.Clear();
+            txtSttTestResult.Visibility = provider == "Windows" ? Visibility.Visible : Visibility.Collapsed;
+            _sttTestRunning = true;
+            panelSttProviders.IsEnabled = false;
+            try
+            {
+                if (provider == "Windows")
+                {
+                    UpdateSttTestButton();
+                    txtSttTestResult.Focus();
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Input);
+                    if (txtSttTestResult.IsKeyboardFocused) SmartLolisTalkBox.SendWinH();
+                    else ShowStatus(SttText("Не удалось активировать поле диктовки.", "Could not focus the dictation field.", "无法聚焦听写输入框。"), StatusKind.Error);
+                    return;
+                }
+                var settings = new SmartLolisSettings();
+                ReadSttSettings(settings);
+                settings.Player2GameId = txtPlayer2GameId.Text.Trim();
+                settings.Player2ApiUrl = _currentLlmProvider == "Player2" ? txtLlmApiUrl.Text.Trim() : _plugin.PluginSettings.Player2ApiUrl;
+                var recording = _sttTest.RecordAsync(settings, UpdateSttTestButton);
+                UpdateSttTestButton();
+                string text = await recording;
+                if (string.IsNullOrWhiteSpace(text)) ShowStatus(SttText("Речь не распознана.", "No speech recognized.", "未识别到语音。"), StatusKind.Warning);
+                else ShowStatus(text, StatusKind.Success);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { ShowStatus(ex.Message, StatusKind.Error); }
+            finally
+            {
+                _sttTestRunning = false;
+                panelSttProviders.IsEnabled = true;
+                UpdateSttTestButton();
+            }
+        }
+
+        private void SttWindowsTest_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_currentSttProvider == "Windows" && sender is TextBox box && !string.IsNullOrWhiteSpace(box.Text))
+                ShowStatus(box.Text, StatusKind.Success);
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _sttTest.Cancel();
+            base.OnClosed(e);
+        }
+
+        private void BtnVoskFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var picker = new Microsoft.Win32.OpenFolderDialog();
+            if (System.IO.Directory.Exists(txtVoskFolder.Text)) picker.InitialDirectory = txtVoskFolder.Text;
+            if (picker.ShowDialog(this) == true) txtVoskFolder.Text = picker.FolderName;
+        }
+
+        private void BtnVoskModels_Click(object sender, RoutedEventArgs e)
+        {
+            try { Process.Start(new ProcessStartInfo("https://alphacephei.com/vosk/models") { UseShellExecute = true }); }
+            catch (Exception ex) { ShowStatus(ex.Message, StatusKind.Error); }
+        }
+
         private void ApplyLocalization(string language)
         {
             _currentUiLanguage = string.IsNullOrWhiteSpace(language) ? "ru" : language;
@@ -1682,6 +1815,7 @@ namespace VPet.Plugin.SmartLolis
             txtImageGenStyleLabel.Text = text["image_gen_style_label"];
             txtImageGenStyleHint.Text = text["image_gen_style_hint"];
             chkVoiceInputButton.Content = text["voice_input_toggle"];
+            UpdateSttUi();
             chkVoiceInputButton.ToolTip = text["voice_input_toggle_tooltip"];
             chkAutoMemoryCompression.Content = text["auto_memory_compression_toggle"];
             chkAutoMemoryCompression.ToolTip = text["auto_memory_compression_toggle_tooltip"];
@@ -1717,7 +1851,7 @@ namespace VPet.Plugin.SmartLolis
             btnCancel.Content = text["cancel"];
             UpdateLlmProviderUi();
             UpdateTtsProviderUi();
-            foreach (var button in _llmProviderButtons.Concat(_ttsProviderButtons).Concat(_imageGenProviderButtons))
+            foreach (var button in _llmProviderButtons.Concat(_ttsProviderButtons).Concat(_imageGenProviderButtons).Concat(panelSttProviders.Children.OfType<Button>()))
                 SmartLolisBrandIcons.Decorate(button);
             SmartLolisBrandIcons.DecorateModels(cmbOpenAiTtsModel);
             SmartLolisBrandIcons.DecorateModels(cmbImageGenModel);
@@ -1740,9 +1874,9 @@ namespace VPet.Plugin.SmartLolis
             ["llm_model_label"] = "Модель",
             ["llm_model_hint"] = "ID модели для выбранного провайдера. Нажми на лупу в поле, чтобы загрузить актуальный список моделей.",
             ["fetch_models_hint"] = "Загрузить актуальные модели с эндпоинта провайдера",
-            ["get_key_button"] = "Получить ключ",
+            ["get_key_button"] = "↗ Получить ключ",
             ["models_list_button"] = "Модели",
-            ["get_voice_button"] = "Получить голос",
+            ["get_voice_button"] = "↗ Получить голос",
             ["test_llm"] = "TEST LLM",
             ["voice_section_title"] = "VOICE",
             ["tts_toggle_label"] = "TTS",
@@ -1822,7 +1956,7 @@ namespace VPet.Plugin.SmartLolis
             ["vision_trigger_words"] = "скриншот, сделай скриншот, опиши что видишь, что на экране / screenshot, describe what you see, what's on screen / 截图, 截屏",
             ["vision_confirm_message"] = "Скриншоты экрана отправляются выбранному LLM-провайдеру в настройках. Разработчик мода не несёт ответственности за обработку изображений сторонними сервисами. Принимая, вы берёте ответственность на себя.",
             ["voice_input_toggle"] = "Кнопка голосового ввода",
-            ["voice_input_toggle_tooltip"] = "Показать кнопку микрофона для голосового ввода текста (Windows Win+H).",
+            ["voice_input_toggle_tooltip"] = "Показать кнопку микрофона. Способ распознавания выбирается в блоке STT.",
             ["auto_memory_compression_toggle"] = "Автосжатие памяти",
             ["auto_memory_compression_toggle_tooltip"] = "Автоматически сжимать старые сообщения в сводку при достижении порога.",
             ["initiative_toggle"] = "Инициатива",
@@ -1868,9 +2002,9 @@ namespace VPet.Plugin.SmartLolis
             ["llm_model_label"] = "Model",
             ["llm_model_hint"] = "Model ID for the selected provider. Click the magnifier in the field to load the live model list.",
             ["fetch_models_hint"] = "Load live models from the provider endpoint",
-            ["get_key_button"] = "Get Key",
+            ["get_key_button"] = "↗ Get Key",
             ["models_list_button"] = "Models",
-            ["get_voice_button"] = "Get Voice",
+            ["get_voice_button"] = "↗ Get Voice",
             ["test_llm"] = "TEST LLM",
             ["voice_section_title"] = "VOICE",
             ["tts_toggle_label"] = "TTS",
@@ -1950,7 +2084,7 @@ namespace VPet.Plugin.SmartLolis
             ["vision_trigger_words"] = "screenshot, describe what you see, what's on screen / скриншот, опиши что видишь, что на экране / 截图, 截屏",
             ["vision_confirm_message"] = "Screenshots are sent to the LLM provider selected in settings. The mod developer is not responsible for how third-party services process uploaded images. By accepting, you assume all responsibility.",
             ["voice_input_toggle"] = "Enable voice input button",
-            ["voice_input_toggle_tooltip"] = "Show a microphone button for voice text input (Windows Win+H).",
+            ["voice_input_toggle_tooltip"] = "Show the microphone button. Choose the recognition provider in STT.",
             ["auto_memory_compression_toggle"] = "Auto memory compression",
             ["auto_memory_compression_toggle_tooltip"] = "Automatically compress old messages into a summary when the threshold is reached.",
             ["initiative_toggle"] = "Initiative",
@@ -1996,9 +2130,9 @@ namespace VPet.Plugin.SmartLolis
             ["llm_model_label"] = "模型",
             ["llm_model_hint"] = "所选提供商的模型 ID。点击输入框内的放大镜加载可用模型列表。",
             ["fetch_models_hint"] = "从提供商端点加载可用模型列表",
-            ["get_key_button"] = "获取密钥",
+            ["get_key_button"] = "↗ 获取密钥",
             ["models_list_button"] = "模型列表",
-            ["get_voice_button"] = "获取声音",
+            ["get_voice_button"] = "↗ 获取声音",
             ["test_llm"] = "测试 LLM",
             ["voice_section_title"] = "VOICE",
             ["tts_toggle_label"] = "TTS",
@@ -2078,7 +2212,7 @@ namespace VPet.Plugin.SmartLolis
             ["vision_trigger_words"] = "截图, 截屏 / screenshot, describe what you see / скриншот, опиши что видишь",
             ["vision_confirm_message"] = "截图将发送到设置中选定的 LLM 提供商。模组开发者不对第三方服务处理上传图片的方式负责。接受即表示您承担所有责任。",
             ["voice_input_toggle"] = "启用语音输入按钮",
-            ["voice_input_toggle_tooltip"] = "显示麦克风按钮用于语音输入文字（Windows Win+H）。",
+            ["voice_input_toggle_tooltip"] = "显示麦克风按钮。在 STT 区域选择识别服务。",
             ["auto_memory_compression_toggle"] = "自动压缩记忆",
             ["auto_memory_compression_toggle_tooltip"] = "达到阈值时自动将旧消息压缩为摘要。",
             ["initiative_toggle"] = "主动发消息",
@@ -2341,6 +2475,9 @@ namespace VPet.Plugin.SmartLolis
             txtImageGenStyle.TextChanged += AnyChange;
             chkVoiceInputButton.Checked += AnyChange;
             chkVoiceInputButton.Unchecked += AnyChange;
+            pwdSttOpenAi.PasswordChanged += AnyChange;
+            pwdSttGroq.PasswordChanged += AnyChange;
+            txtVoskFolder.TextChanged += AnyChange;
             chkAutoMemoryCompression.Checked += AnyChange;
             chkAutoMemoryCompression.Unchecked += AnyChange;
             chkAutoMemoryCompression.Checked += (_, _) => UpdateMemoryCompressionVisibility();
@@ -2524,6 +2661,10 @@ namespace VPet.Plugin.SmartLolis
             dirty |= !string.Equals(cmbImageGenSize.Text ?? "", sn.ImageGenSize ?? "");
             dirty |= !string.Equals(txtImageGenStyle.Text ?? "", sn.ImageGenStylePrompt ?? "");
             dirty |= (chkVoiceInputButton.IsChecked ?? true) != sn.EnableVoiceInputButton;
+            dirty |= _currentSttProvider != (sn.SttProvider ?? "Windows");
+            dirty |= pwdSttOpenAi.Password.Trim() != (sn.OpenAiSttApiKey ?? "");
+            dirty |= pwdSttGroq.Password.Trim() != (sn.GroqSttApiKey ?? "");
+            dirty |= txtVoskFolder.Text.Trim() != (sn.VoskModelFolder ?? "");
             dirty |= (chkAutoMemoryCompression.IsChecked ?? false) != sn.EnableAutoMemoryCompression;
             dirty |= !string.Equals(txtCompressionThreshold.Text, (sn.MemoryCompressionThreshold > 0 ? sn.MemoryCompressionThreshold : 20).ToString());
             dirty |= (chkInitiative.IsChecked ?? false) != sn.EnableInitiative;

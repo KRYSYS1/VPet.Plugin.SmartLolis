@@ -228,6 +228,10 @@ namespace VPet.Plugin.SmartLolis
             PluginSettings.CodingActivityName = fresh.CodingActivityName;
             PluginSettings.EnableCodingActivity = fresh.EnableCodingActivity;
             PluginSettings.EnableVoiceInputButton = fresh.EnableVoiceInputButton;
+            PluginSettings.SttProvider = fresh.SttProvider;
+            PluginSettings.OpenAiSttApiKey = fresh.OpenAiSttApiKey;
+            PluginSettings.GroqSttApiKey = fresh.GroqSttApiKey;
+            PluginSettings.VoskModelFolder = fresh.VoskModelFolder;
             PluginSettings.EnableAutoMemoryCompression = fresh.EnableAutoMemoryCompression;
             PluginSettings.MemoryCompressionThreshold = fresh.MemoryCompressionThreshold;
             PluginSettings.EnableInitiative = fresh.EnableInitiative;

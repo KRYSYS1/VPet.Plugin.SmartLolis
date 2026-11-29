@@ -24,6 +24,7 @@ namespace VPet.Plugin.SmartLolis
         private Button _btnVoice;
         private HiddenDictationHost _dictationHost;
         private bool _isStartingVoiceInput;
+        private readonly SmartLolisSpeechInput _speechInput = new();
         private bool _voiceSessionActive;
         private bool _voiceMonitorRunning;
         private string _voiceSessionInitialText = string.Empty;
@@ -53,7 +54,7 @@ namespace VPet.Plugin.SmartLolis
             _plugin.MW.Dispatcher.Invoke(() =>
             {
                 ApplyButtonVisibility();
-                if ((_plugin.PluginSettings?.EnableVoiceInputButton ?? true) == false && _voiceSessionActive)
+                if ((_plugin.PluginSettings?.EnableVoiceInputButton ?? true) == false && (_voiceSessionActive || _speechInput.IsActive))
                     StopVoiceInputSession(true);
             });
         }
@@ -149,7 +150,7 @@ namespace VPet.Plugin.SmartLolis
 
         private void Detach()
         {
-            if (_voiceSessionActive)
+            if (_voiceSessionActive || _speechInput.IsActive)
                 StopVoiceInputSession(true);
 
             RestoreTalkBoxContent(_hostTalkBox);
@@ -238,12 +239,37 @@ namespace VPet.Plugin.SmartLolis
 
         private async void StartVoiceInput()
         {
+            if (_speechInput.IsActive) { _speechInput.Stop(); return; }
             if (_hostTalkBox == null || _btnVoice == null || _isStartingVoiceInput)
                 return;
 
             if (_voiceSessionActive)
             {
                 StopVoiceInputSession(true);
+                return;
+            }
+
+            if (_plugin.PluginSettings.SttProvider is "Player2" or "OpenAI" or "Groq" or "Vosk")
+            {
+                var host = _hostTalkBox;
+                try
+                {
+                    var recording = _speechInput.RecordAsync(_plugin.PluginSettings, UpdateVoiceButtonState);
+                    UpdateVoiceButtonState();
+                    string text = await recording;
+                    if (ReferenceEquals(host, _hostTalkBox) && _plugin.PluginSettings.EnableVoiceInputButton && !string.IsNullOrWhiteSpace(text))
+                    {
+                        host.tbTalk.Text = text;
+                        host.btnSend.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    }
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
+                {
+                    SmartLolisLog.Error("Speech recognition failed.", ex);
+                    if (ReferenceEquals(host, _hostTalkBox) && _btnVoice != null) _btnVoice.ToolTip = "STT: " + ex.Message;
+                }
+                finally { UpdateVoiceButtonState(); }
                 return;
             }
 
@@ -271,6 +297,8 @@ namespace VPet.Plugin.SmartLolis
 
         private void StopVoiceInputSession(bool closeWindowsDictation)
         {
+            _speechInput.Cancel();
+            closeWindowsDictation &= _voiceSessionActive;
             _voiceSessionActive = false;
             CloseDictationHost();
             UpdateVoiceButtonState();
@@ -403,10 +431,10 @@ namespace VPet.Plugin.SmartLolis
             if (_btnVoice == null)
                 return;
 
-            if (_isStartingVoiceInput || _voiceSessionActive)
+            if (_isStartingVoiceInput || _voiceSessionActive || _speechInput.IsActive)
             {
                 _btnVoice.Content = CreateMicIcon();
-                _btnVoice.ToolTip = _isStartingVoiceInput ? "Starting voice input" : "Voice input active";
+                _btnVoice.ToolTip = _speechInput.IsActive ? (_speechInput.IsRecording ? "Click to finish recording" : "Recognizing speech") : _isStartingVoiceInput ? "Starting voice input" : "Voice input active";
                 _btnVoice.Background = new SolidColorBrush(Color.FromRgb(201, 229, 250));
                 _btnVoice.BorderBrush = new SolidColorBrush(Color.FromRgb(96, 184, 241));
                 return;

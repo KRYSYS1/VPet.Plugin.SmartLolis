@@ -14,9 +14,10 @@ namespace VPet.Plugin.SmartLolis
     {
         internal static bool Enabled { get; set; } = true;
         // Like the reference UI, fetch only known brand assets, never a model-derived URL.
-        // Pinned PNG assets avoid SVG dependencies in WPF. No API credentials or referrer.
+        // Icon requests do not carry API credentials or referrers.
         private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(6) };
-        private static readonly Dictionary<string, Task<BitmapSource>> Cache = new();
+        private static readonly HttpClient FaviconClient = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        private static readonly Dictionary<string, Task<ImageSource>> Cache = new();
         private static string Asset(string brand) => "https://unpkg.com/@lobehub/icons-static-png@2.7.0/light/" + brand + ".png";
         // LobeHub icons, MIT, Copyright 2023 LobeHub. Trademarks belong to their owners.
         // https://github.com/lobehub/lobe-icons/blob/master/LICENSE
@@ -34,6 +35,7 @@ namespace VPet.Plugin.SmartLolis
             Sources["pollinations"] = Asset("pollinations");
             Sources["edenai"] = "https://www.edenai.co/favicon.ico";
             Sources["player2"] = "https://player2.game/icons/apple-touch-icon.png";
+            Sources["vosk"] = "https://alphacephei.com/favicon.ico";
         }
         private static readonly Dictionary<string, string> Sources = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -64,7 +66,7 @@ namespace VPet.Plugin.SmartLolis
             if (!model)
             {
                 if (name == "fishaudio") return "fish";
-                if (name == "localwindows") return "microsoft";
+                if (name == "localwindows" || name == "windows") return "microsoft";
                 if (name == "polly") return "aws";
                 if (name == "togetherai") return "together";
                 if (name == "stabilityai") return "stability";
@@ -106,43 +108,32 @@ namespace VPet.Plugin.SmartLolis
             if (string.Equals(provider, "Player2", StringComparison.OrdinalIgnoreCase)) return;
             if (!Enabled) return;
             string brand = Brand(model, true) ?? Brand(provider, false);
-            string url = null;
-            if (brand != null && brand != "generic") url = Sources[brand];
-            else if (IsRelay(apiUrl))
-            {
-                image.Source = RelayIcon(); image.Visibility = Visibility.Visible; return;
-            }
-            else url = Favicon(apiUrl);
-            if (url == null) return;
-            var bitmap = await Cached(url);
+            var bitmap = brand != null && brand != "generic" ? await Cached(Sources[brand]) : await CustomIcon(apiUrl);
             if (Enabled && ReferenceEquals(image.Tag, version) && bitmap != null)
             { image.Source = bitmap; image.Visibility = Visibility.Visible; }
         }
 
-        private static string Favicon(string apiUrl)
+        private static Task<ImageSource> CustomIcon(string apiUrl)
         {
-            if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.IsLoopback || !string.IsNullOrEmpty(uri.UserInfo)) return null;
-            return new UriBuilder("https", uri.Host, uri.Port, "/favicon.ico").Uri.ToString();
+            if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.IsLoopback || !string.IsNullOrEmpty(uri.UserInfo)) return Task.FromResult<ImageSource>(null);
+            string origin = uri.GetLeftPart(UriPartial.Authority);
+            string key = "favicon:" + origin;
+            if (!Cache.TryGetValue(key, out var task)) Cache[key] = task = FindFavicon(origin);
+            return task;
         }
 
-        private static bool IsRelay(string apiUrl) => Uri.TryCreate(apiUrl, UriKind.Absolute, out var uri)
-            && uri.Scheme == "https" && string.Equals(uri.Host, "codex-relay.codes", StringComparison.OrdinalIgnoreCase);
-
-        // WPF drawing of Relay's verified favicon.svg; no general SVG parser or remote code.
-        private static DrawingImage RelayIcon()
+        private static async Task<ImageSource> FindFavicon(string origin)
         {
-            var group = new DrawingGroup();
-            group.Children.Add(new GeometryDrawing(new LinearGradientBrush(Color.FromRgb(44, 49, 57), Color.FromRgb(22, 25, 29), 90), null,
-                new RectangleGeometry(new Rect(0, 0, 32, 32), 8, 8)));
-            var gold = new LinearGradientBrush(Color.FromRgb(245, 154, 42), Color.FromRgb(255, 207, 115), 315);
-            var pen = new Pen(gold, 2.9) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            group.Children.Add(new GeometryDrawing(null, pen, Geometry.Parse("M9.6,25 L9.6,7.4 16.6,7.4 A4.9,4.9 0 0 1 16.6,17.2 L9.6,17.2 M25.4,23.6 L27.2,23.6 M12.4,17.2 L20.6,22.4")));
-            group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(27, 30, 35)), new Pen(new SolidColorBrush(Color.FromRgb(248, 172, 61)), 1.9), new EllipseGeometry(new Point(12.4, 17.2), 2.3, 2.3)));
-            group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(255, 217, 138)), null, new EllipseGeometry(new Point(22.6, 23.6), 2.4, 2.4)));
-            var image = new DrawingImage(group); image.Freeze(); return image;
+            foreach (string extension in new[] { ".ico", ".svg", ".png" })
+            {
+                if (!Enabled) break;
+                var icon = await Download(origin + "/favicon" + extension, FaviconClient);
+                if (icon != null) return icon;
+            }
+            return null;
         }
 
-        private static Task<BitmapSource> Cached(string url)
+        private static Task<ImageSource> Cached(string url)
         {
             if (!Cache.TryGetValue(url, out var task)) Cache[url] = task = Download(url);
             return task;
@@ -152,13 +143,7 @@ namespace VPet.Plugin.SmartLolis
         {
             Decorate(button, "Custom");
             if (!Enabled || button.Content is not StackPanel panel || panel.Children[0] is not Image image) return;
-            if (IsRelay(apiUrl))
-            {
-                image.Source = RelayIcon(); image.Visibility = Visibility.Visible; return;
-            }
-            string url = Favicon(apiUrl);
-            if (url == null) return;
-            var bitmap = await Cached(url);
+            var bitmap = await CustomIcon(apiUrl);
             if (Enabled && ReferenceEquals(button.Content, panel) && bitmap != null)
             { image.Source = bitmap; image.Visibility = Visibility.Visible; }
         }
@@ -199,29 +184,31 @@ namespace VPet.Plugin.SmartLolis
         {
             try
             {
-                if (!Cache.TryGetValue(brand, out var task)) Cache[brand] = task = Download(Sources[brand]);
-                var bitmap = await task;
+                var bitmap = await Cached(Sources[brand]);
                 if (bitmap != null && Enabled) { image.Source = bitmap; image.Visibility = Visibility.Visible; }
             }
             catch { /* Missing or unsupported favicon leaves the text intact. */ }
         }
 
-        private static async Task<BitmapSource> Download(string url)
+        private static async Task<ImageSource> Download(string url, HttpClient client = null)
         {
             try
             {
-                using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+                using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
+                using var response = await (client ?? Client).GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                 response.EnsureSuccessStatusCode();
                 if (response.Content.Headers.ContentLength > 262144) return null;
-                using var input = await response.Content.ReadAsStreamAsync();
+                using var input = await response.Content.ReadAsStreamAsync(timeout.Token);
                 using var memory = new MemoryStream();
                 byte[] buffer = new byte[8192]; int count;
-                while ((count = await input.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                while ((count = await input.ReadAsync(buffer.AsMemory(), timeout.Token)) > 0)
                 {
                     if (memory.Length + count > 262144) return null;
                     memory.Write(buffer, 0, count);
                 }
                 memory.Position = 0;
+                if (url.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) || response.Content.Headers.ContentType?.MediaType == "image/svg+xml")
+                    return SmartLolisSvgIcon.Read(memory);
                 var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad;
                 bitmap.DecodePixelWidth = 32; bitmap.StreamSource = memory; bitmap.EndInit(); bitmap.Freeze();
                 return bitmap;
