@@ -700,6 +700,7 @@
                         <WrapPanel x:Name="panelLlmProviders" Margin="0,4,0,0">
                             <Button x:Name="btnProvPlayer2" Content="Player2" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Player2" />
                             <Button x:Name="btnProvOllama" Content="Ollama" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Ollama" />
+                            <Button x:Name="btnProvLMStudio" Content="LM Studio" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="LM Studio" />
                             <Button x:Name="btnProvOpenAI" Content="OpenAI" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="OpenAI" />
                             <Button x:Name="btnProvGroq" Content="Groq" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Groq" />
                             <Button x:Name="btnProvNVIDIA" Content="NVIDIA" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="NVIDIA" />
@@ -709,8 +710,17 @@
                             <Button x:Name="btnProvCerebras" Content="Cerebras" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Cerebras" />
                             <Button x:Name="btnProvMistral" Content="Mistral" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Mistral" />
                             <Button x:Name="btnProvOpenRouter" Content="OpenRouter" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="OpenRouter" />
-                            <Button x:Name="btnProvLMStudio" Content="LM Studio" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="LM Studio" />
-                                <Button x:Name="btnProvCustom" Content="Custom" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Custom" />
+                            <Button x:Name="btnProvBedrock" Content="Amazon Bedrock" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Amazon Bedrock" />
+                            <Button x:Name="btnProvAzure" Content="Azure OpenAI" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Azure OpenAI" />
+                            <Button x:Name="btnProvAnthropic" Content="Anthropic" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Anthropic" />
+                            <Button x:Name="btnProvXai" Content="xAI" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="xAI" />
+                            <Button x:Name="btnProvTogether" Content="Together AI" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Together AI" />
+                            <Button x:Name="btnProvDeepSeek" Content="DeepSeek" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="DeepSeek" />
+                            <Button x:Name="btnProvDashScope" Content="Qwen (DashScope)" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="DashScope" />
+                            <Button x:Name="btnProvZhipu" Content="Zhipu GLM" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Zhipu" />
+                            <Button x:Name="btnProvSiliconFlow" Content="SiliconFlow" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="SiliconFlow" />
+                            <Button x:Name="btnProvKimi" Content="Kimi" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Kimi" />
+                            <Button x:Name="btnProvCustom" Content="Custom" Style="{StaticResource ProviderButtonStyle}" Click="BtnProv_Click" Tag="Custom" />
                             </WrapPanel>
                             <StackPanel x:Name="panelPlayer2Config" Margin="0,8,0,0" Visibility="Collapsed">
                                 <TextBlock x:Name="txtPlayer2Hint" Text="Player2: run the app, sign in and choose a chat model there. Enter your own public Game Client ID, not an API key." Style="{StaticResource HintStyle}" />

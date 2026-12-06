@@ -109,6 +109,16 @@ namespace VPet.Plugin.SmartLolis
             ["Cerebras"] = "https://cloud.cerebras.ai/",
             ["Mistral"] = "https://console.mistral.ai/api-keys/",
             ["OpenRouter"] = "https://openrouter.ai/keys",
+            ["Amazon Bedrock"] = "https://console.aws.amazon.com/bedrock/home#/api-keys",
+            ["Azure OpenAI"] = "https://ai.azure.com/",
+            ["Anthropic"] = "https://platform.claude.com/settings/keys",
+            ["xAI"] = "https://console.x.ai/",
+            ["Together AI"] = "https://api.together.ai/settings/api-keys",
+            ["DeepSeek"] = "https://platform.deepseek.com/api_keys",
+            ["DashScope"] = "https://bailian.console.aliyun.com/",
+            ["Zhipu"] = "https://open.bigmodel.cn/usercenter/apikeys",
+            ["SiliconFlow"] = "https://cloud.siliconflow.cn/account/ak",
+            ["Kimi"] = "https://platform.kimi.ai/console/api-keys",
             ["LM Studio"] = "",
             ["Custom"] = "",
         };
@@ -125,6 +135,16 @@ namespace VPet.Plugin.SmartLolis
             ["Cerebras"] = "https://inference.cerebras.ai/",
             ["Mistral"] = "https://docs.mistral.ai/getting-started/models/models_overview",
             ["OpenRouter"] = "https://openrouter.ai/models",
+            ["Amazon Bedrock"] = "https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html",
+            ["Azure OpenAI"] = "https://ai.azure.com/",
+            ["Anthropic"] = "https://platform.claude.com/docs/en/about-claude/models/overview",
+            ["xAI"] = "https://docs.x.ai/developers/models",
+            ["Together AI"] = "https://docs.together.ai/docs/serverless-models",
+            ["DeepSeek"] = "https://api-docs.deepseek.com/quick_start/pricing",
+            ["DashScope"] = "https://help.aliyun.com/zh/model-studio/models",
+            ["Zhipu"] = "https://docs.bigmodel.cn/",
+            ["SiliconFlow"] = "https://cloud.siliconflow.cn/models",
+            ["Kimi"] = "https://platform.kimi.ai/docs/pricing/chat",
             ["LM Studio"] = "",
             ["Custom"] = "",
         };
@@ -141,6 +161,15 @@ namespace VPet.Plugin.SmartLolis
             ["Cerebras"] = new[] { "llama-3.3-70b", "llama-3.1-8b" },
             ["Mistral"] = new[] { "pixtral-12b-2409", "mistral-large-latest", "mistral-small-latest", "codestral-latest" },
             ["OpenRouter"] = new[] { "openrouter/free", "meta-llama/llama-3.3-8b-instruct:free", "google/gemma-4-31b-it:free" },
+            ["Amazon Bedrock"] = new[] { "openai.gpt-oss-120b-1:0", "openai.gpt-oss-20b-1:0" },
+            ["Anthropic"] = new[] { "claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5-20251001" },
+            ["xAI"] = new[] { "grok-4", "grok-4-1-fast-non-reasoning" },
+            ["Together AI"] = new[] { "openai/gpt-oss-120b", "openai/gpt-oss-20b" },
+            ["DeepSeek"] = new[] { "deepseek-chat", "deepseek-reasoner" },
+            ["DashScope"] = new[] { "qwen-plus", "qwen-turbo", "deepseek-v3" },
+            ["Zhipu"] = new[] { "glm-4-flash", "glm-4-plus", "glm-4.5-air" },
+            ["SiliconFlow"] = new[] { "Qwen/Qwen2.5-72B-Instruct", "deepseek-ai/DeepSeek-V3", "THUDM/GLM-4-9B-0414" },
+            ["Kimi"] = new[] { "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3" },
             ["LM Studio"] = Array.Empty<string>(),
             ["Custom"] = Array.Empty<string>(),
         };
@@ -175,7 +204,9 @@ namespace VPet.Plugin.SmartLolis
 
         private void InitProviderButtons()
         {
+            _llmProviderButtons.Add(btnProvPlayer2);
             _llmProviderButtons.Add(btnProvOllama);
+            _llmProviderButtons.Add(btnProvLMStudio);
             _llmProviderButtons.Add(btnProvOpenAI);
             _llmProviderButtons.Add(btnProvGroq);
             _llmProviderButtons.Add(btnProvNVIDIA);
@@ -185,9 +216,17 @@ namespace VPet.Plugin.SmartLolis
             _llmProviderButtons.Add(btnProvCerebras);
             _llmProviderButtons.Add(btnProvMistral);
             _llmProviderButtons.Add(btnProvOpenRouter);
-            _llmProviderButtons.Add(btnProvLMStudio);
+            _llmProviderButtons.Add(btnProvBedrock);
+            _llmProviderButtons.Add(btnProvAzure);
+            _llmProviderButtons.Add(btnProvAnthropic);
+            _llmProviderButtons.Add(btnProvXai);
+            _llmProviderButtons.Add(btnProvTogether);
+            _llmProviderButtons.Add(btnProvDeepSeek);
+            _llmProviderButtons.Add(btnProvDashScope);
+            _llmProviderButtons.Add(btnProvZhipu);
+            _llmProviderButtons.Add(btnProvSiliconFlow);
+            _llmProviderButtons.Add(btnProvKimi);
             _llmProviderButtons.Add(btnProvCustom);
-            _llmProviderButtons.Add(btnProvPlayer2);
 
             _ttsProviderButtons.Add(btnTtsElevenLabs);
             _ttsProviderButtons.Add(btnTtsGoogle);
@@ -253,7 +292,7 @@ namespace VPet.Plugin.SmartLolis
             txtCustomTtsApiKeyVisible.Text = s.CustomTtsApiKey ?? string.Empty;
             txtCustomTtsModel.Text = s.CustomTtsModel ?? string.Empty;
             txtCustomTtsVoiceId.Text = s.CustomTtsVoiceId ?? string.Empty;
-            SelectUiLanguage(string.IsNullOrWhiteSpace(s.UiLanguage) ? "ru" : s.UiLanguage);
+            SelectUiLanguage(string.IsNullOrWhiteSpace(s.UiLanguage) ? SmartLolisSettings.GetDefaultUiLanguage() : s.UiLanguage);
             txtMaxTokens.Text = (s.MaxTokens > 0 ? s.MaxTokens : 512).ToString();
             txtMaxHistory.Text = (s.MaxHistoryMessages > 0 ? s.MaxHistoryMessages : 20).ToString();
             chkLlm.IsChecked = s.EnableLlm;
@@ -363,7 +402,7 @@ namespace VPet.Plugin.SmartLolis
             bool urlLocked = !(isCustom || isLocal);
             if (!_urlLockState.ContainsKey("LlmApiUrl"))
                 _urlLockState["LlmApiUrl"] = false;
-            bool urlEditable = isCustom || isLocal || _urlLockState.GetValueOrDefault("LlmApiUrl", false);
+            bool urlEditable = isCustom || isLocal || (provider == "Azure OpenAI" && string.IsNullOrWhiteSpace(config.ApiUrl)) || _urlLockState.GetValueOrDefault("LlmApiUrl", false);
             txtLlmApiUrl.IsReadOnly = !urlEditable;
             txtLlmApiUrl.Opacity = urlEditable ? 1.0 : 0.6;
             icoLlmApiUrlLock.Data = _urlLockState.GetValueOrDefault("LlmApiUrl", false) ? LockOpenGeo : LockClosedGeo;
@@ -772,9 +811,16 @@ namespace VPet.Plugin.SmartLolis
         }
 
         private static readonly HttpClient ModelsHttpClient = new() { Timeout = TimeSpan.FromSeconds(30) };
+        private static readonly HttpClient ApiKeyModelsHttpClient = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
 
         private async void BtnFetchModels_Click(object sender, RoutedEventArgs e)
         {
+            if (_currentLlmProvider == "Amazon Bedrock" && Uri.TryCreate(txtLlmApiUrl.Text.Trim(), UriKind.Absolute, out var endpoint) &&
+                endpoint.Host.StartsWith("bedrock-runtime.", StringComparison.OrdinalIgnoreCase))
+            {
+                BtnModelsList_Click(btnModelsList, e);
+                return;
+            }
             ApplyFormToSettings();
             var config = _plugin.PluginSettings.GetActiveLlmConfig();
 
@@ -820,16 +866,17 @@ namespace VPet.Plugin.SmartLolis
             if (string.IsNullOrWhiteSpace(apiUrl))
                 throw new InvalidOperationException("API URL is empty. Select or configure a provider first.");
 
-            string baseUrl = apiUrl.Trim();
-            if (baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
-                baseUrl = baseUrl.Substring(0, baseUrl.Length - "/chat/completions".Length);
-            string modelsUrl = baseUrl.EndsWith("/") ? baseUrl + "models" : baseUrl + "/models";
+            var endpoint = new UriBuilder(apiUrl.Trim());
+            string path = endpoint.Path.TrimEnd('/');
+            if (path.Length == 0 && OpenAiCompatibleProvider.IsAzure(endpoint.Uri)) path = "/openai/v1";
+            if (path.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+                path = path[..^"/chat/completions".Length];
+            endpoint.Path = path + "/models";
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, modelsUrl);
-            if (!string.IsNullOrWhiteSpace(apiKey))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint.Uri);
+            OpenAiCompatibleProvider.ApplyApiKey(request, apiKey, listingModels: true);
 
-            using var response = await ModelsHttpClient.SendAsync(request);
+            using var response = await (request.Headers.Contains("api-key") || request.Headers.Contains("x-api-key") ? ApiKeyModelsHttpClient : ModelsHttpClient).SendAsync(request);
             string body = await response.Content.ReadAsStringAsync();
             if (!response.IsSuccessStatusCode)
             {
@@ -1126,6 +1173,17 @@ namespace VPet.Plugin.SmartLolis
 
         private void UpdateLlmProviderUi()
         {
+            txtLlmApiUrl.ToolTip = _currentLlmProvider switch
+            {
+                "Azure OpenAI" => SttText("Введи HTTPS-адрес своего ресурса Azure OpenAI.", "Enter the HTTPS endpoint of your Azure OpenAI resource.", "请输入 Azure OpenAI 资源的 HTTPS 地址。"),
+                "Amazon Bedrock" => SttText("Укажи регион AWS в адресе и используй API-ключ Bedrock.", "Set your AWS region in the URL and use a Bedrock API key.", "请在地址中设置 AWS 区域，并使用 Bedrock API 密钥。"),
+                _ => null
+            };
+            txtLlmModelCustom.ToolTip = _currentLlmProvider == "Azure OpenAI"
+                ? SttText("Введи имя развёртывания в Azure.", "Enter the Azure deployment name.", "请输入 Azure 部署名称。") : null;
+            btnFetchModels.ToolTip = _currentLlmProvider == "Amazon Bedrock"
+                ? SttText("Каталог моделей AWS для Bedrock Runtime", "AWS model catalog for Bedrock Runtime", "Bedrock Runtime 的 AWS 模型目录")
+                : SttText("Загрузить модели с эндпоинта провайдера", "Load models from the provider endpoint", "从提供商端点加载模型列表");
             bool player2 = _currentLlmProvider == "Player2";
             panelPlayer2Config.Visibility = player2 ? Visibility.Visible : Visibility.Collapsed;
             txtLlmApiUrl.IsEnabled = true;

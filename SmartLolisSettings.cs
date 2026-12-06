@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using Newtonsoft.Json;
 using VPet_Simulator.Windows.Interface;
 
@@ -52,7 +54,7 @@ namespace VPet.Plugin.SmartLolis
         public string CustomTtsApiKey { get; set; } = "";
         public string CustomTtsModel { get; set; } = "tts-1";
         public string CustomTtsVoiceId { get; set; } = "";
-        public string UiLanguage { get; set; } = "en";
+        public string UiLanguage { get; set; } = GetDefaultUiLanguage();
         public string SystemPrompt { get; set; } = "You are Smart Lolis, a cute and clever desktop companion. Reply briefly, warmly, and with personality.";
         public int MaxTokens { get; set; } = 512;
         public int MaxHistoryMessages { get; set; } = 20;
@@ -170,8 +172,24 @@ namespace VPet.Plugin.SmartLolis
             }
         }
 
+        [DllImport("kernel32.dll", ExactSpelling = true)]
+        private static extern ushort GetUserDefaultUILanguage();
+
+        internal static string GetDefaultUiLanguage()
+        {
+            var culture = CultureInfo.InstalledUICulture;
+            // WPF or the game may override the current thread's UI culture.
+            if (OperatingSystem.IsWindows())
+            {
+                try { culture = CultureInfo.GetCultureInfo(GetUserDefaultUILanguage()); }
+                catch (CultureNotFoundException) { }
+            }
+            return culture.TwoLetterISOLanguageName switch { "ru" => "ru", "zh" => "zh", _ => "en" };
+        }
+
         public void EnsureDefaults()
         {
+            if (string.IsNullOrWhiteSpace(UiLanguage)) UiLanguage = GetDefaultUiLanguage();
             if (string.IsNullOrWhiteSpace(Player2GameId)) Player2GameId = "01a2025b-7e2b-776c-a035-46b117be83bf";
             if (LlmProviderConfigs == null)
                 LlmProviderConfigs = new Dictionary<string, LlmProviderConfig>(StringComparer.OrdinalIgnoreCase);
@@ -179,6 +197,7 @@ namespace VPet.Plugin.SmartLolis
             var defaults = new Dictionary<string, LlmProviderConfig>(StringComparer.OrdinalIgnoreCase)
             {
                 ["Ollama"] = new() { ApiUrl = "http://localhost:11434/v1/chat/completions", Model = "llama3.1:8b" },
+                ["LM Studio"] = new() { ApiUrl = "http://localhost:1234/v1/chat/completions", Model = "" },
                 ["OpenAI"] = new() { ApiUrl = "https://api.openai.com/v1/chat/completions", Model = "gpt-4o-mini" },
                 ["Groq"] = new() { ApiUrl = "https://api.groq.com/openai/v1/chat/completions", Model = "llama-3.3-70b-versatile" },
                 ["NVIDIA"] = new() { ApiUrl = "https://integrate.api.nvidia.com/v1/chat/completions", Model = "meta/llama3-70b-instruct" },
@@ -188,7 +207,16 @@ namespace VPet.Plugin.SmartLolis
                 ["Cerebras"] = new() { ApiUrl = "https://api.cerebras.ai/v1/chat/completions", Model = "llama-3.3-70b" },
                 ["Mistral"] = new() { ApiUrl = "https://api.mistral.ai/v1/chat/completions", Model = "pixtral-12b-2409" },
                 ["OpenRouter"] = new() { ApiUrl = "https://openrouter.ai/api/v1/chat/completions", Model = "openrouter/free" },
-                ["LM Studio"] = new() { ApiUrl = "http://localhost:1234/v1/chat/completions", Model = "" },
+                ["Amazon Bedrock"] = new() { ApiUrl = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions", Model = "openai.gpt-oss-120b-1:0" },
+                ["Azure OpenAI"] = new() { ApiUrl = "", Model = "" },
+                ["Anthropic"] = new() { ApiUrl = "https://api.anthropic.com/v1/chat/completions", Model = "claude-sonnet-4-6" },
+                ["xAI"] = new() { ApiUrl = "https://api.x.ai/v1/chat/completions", Model = "grok-4" },
+                ["Together AI"] = new() { ApiUrl = "https://api.together.xyz/v1/chat/completions", Model = "openai/gpt-oss-120b" },
+                ["DeepSeek"] = new() { ApiUrl = "https://api.deepseek.com/v1/chat/completions", Model = "deepseek-chat" },
+                ["DashScope"] = new() { ApiUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", Model = "qwen-plus" },
+                ["Zhipu"] = new() { ApiUrl = "https://open.bigmodel.cn/api/paas/v4/chat/completions", Model = "glm-4-flash" },
+                ["SiliconFlow"] = new() { ApiUrl = "https://api.siliconflow.cn/v1/chat/completions", Model = "Qwen/Qwen2.5-72B-Instruct" },
+                ["Kimi"] = new() { ApiUrl = "https://api.moonshot.ai/v1/chat/completions", Model = "kimi-k3.1-pro" },
                 ["Custom"] = new() { ApiUrl = "", Model = "" },
             };
 

@@ -14,6 +14,7 @@ namespace VPet.Plugin.SmartLolis
     {
         private readonly SmartLolisSettings _settings;
         private readonly HttpClient _httpClient;
+        private static readonly HttpClient AzureChatClient = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(120) };
         private readonly List<ConversationMessage> _storedHistory = new();
         private readonly object _historyLock = new();
         private readonly object _stateLock = new();
@@ -474,7 +475,7 @@ namespace VPet.Plugin.SmartLolis
 
         private async Task<string> SendStandardRequestAsync(HttpRequestMessage request)
         {
-            using var response = await (Player2Provider.IsRequest(request) ? Player2Provider.Client : _httpClient).SendAsync(request);
+            using var response = await (Player2Provider.IsRequest(request) ? Player2Provider.Client : request.Headers.Contains("api-key") ? AzureChatClient : _httpClient).SendAsync(request);
             string body = await response.Content.ReadAsStringAsync();
             if (!response.IsSuccessStatusCode)
             {
@@ -494,7 +495,7 @@ namespace VPet.Plugin.SmartLolis
                 onPartialResponse?.Invoke(result);
                 return result;
             }
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            using var response = await (request.Headers.Contains("api-key") ? AzureChatClient : _httpClient).SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             if (!response.IsSuccessStatusCode)
             {
                 string errorBody = await response.Content.ReadAsStringAsync();

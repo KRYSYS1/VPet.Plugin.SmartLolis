@@ -49,6 +49,8 @@ namespace VPet.Plugin.SmartLolis
             };
 
             var endpoint = new System.UriBuilder(apiUrl.Trim());
+            if (IsAzure(endpoint.Uri) && endpoint.Path.TrimEnd('/').Length == 0)
+                endpoint.Path = "/openai/v1";
             string path = endpoint.Path.TrimEnd('/');
             if (path.Length == 0)
                 endpoint.Path = "/v1/chat/completions";
@@ -57,9 +59,25 @@ namespace VPet.Plugin.SmartLolis
                 endpoint.Path = path + "/chat/completions";
             var request = new HttpRequestMessage(HttpMethod.Post, endpoint.Uri);
             request.Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
-            if (!string.IsNullOrWhiteSpace(apiKey))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+            ApplyApiKey(request, apiKey);
             return request;
+        }
+
+        internal static bool IsAzure(System.Uri uri) => uri.Scheme == "https" &&
+            (uri.Host.EndsWith(".openai.azure.com", System.StringComparison.OrdinalIgnoreCase) ||
+             uri.Host.EndsWith(".services.ai.azure.com", System.StringComparison.OrdinalIgnoreCase));
+
+        internal static void ApplyApiKey(HttpRequestMessage request, string apiKey, bool listingModels = false)
+        {
+            if (string.IsNullOrWhiteSpace(apiKey)) return;
+            var uri = request.RequestUri;
+            if (IsAzure(uri)) request.Headers.Add("api-key", apiKey.Trim());
+            else if (listingModels && uri.Scheme == "https" && uri.Host == "api.anthropic.com")
+            {
+                request.Headers.Add("x-api-key", apiKey.Trim());
+                request.Headers.Add("anthropic-version", "2023-06-01");
+            }
+            else request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
         }
 
         public string ParseResponse(string body)

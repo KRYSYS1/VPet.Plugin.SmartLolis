@@ -36,6 +36,10 @@ namespace VPet.Plugin.SmartLolis
             Sources["edenai"] = "https://www.edenai.co/favicon.ico";
             Sources["player2"] = "https://player2.game/icons/apple-touch-icon.png";
             Sources["vosk"] = "https://alphacephei.com/favicon.ico";
+            Sources["siliconflow"] = Asset("siliconcloud-color");
+            Sources["bedrock"] = Asset("bedrock-color");
+            Sources["azure"] = Asset("azure-color");
+            Sources["xai"] = Asset("xai");
         }
         private static readonly Dictionary<string, string> Sources = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -70,6 +74,9 @@ namespace VPet.Plugin.SmartLolis
                 if (name == "polly") return "aws";
                 if (name == "togetherai") return "together";
                 if (name == "stabilityai") return "stability";
+                if (name == "dashscope") return "qwen";
+                if (name == "amazonbedrock") return "bedrock";
+                if (name == "azureopenai") return "azure";
                 if (name == "llm" || name == "custom") return "generic";
                 return Sources.ContainsKey(name) ? name : null;
             }
@@ -85,7 +92,7 @@ namespace VPet.Plugin.SmartLolis
             if (parts.Length > 1)
             {
                 string owner = parts[0];
-                if (parts.Length > 2 || !(owner == brand || owner == "meta-llama" && brand == "meta" || owner == "mistralai" && brand == "mistral" || owner == "ollama" || owner == "alibaba" && brand == "qwen" || owner == "x-ai" && brand == "grok" || owner == "moonshotai" && brand == "kimi" || owner == "z-ai" && brand == "zhipu")) return null;
+                if (parts.Length > 2 || !(owner == brand || owner == "meta-llama" && brand == "meta" || owner == "mistralai" && brand == "mistral" || owner == "ollama" || owner == "alibaba" && brand == "qwen" || owner == "x-ai" && brand == "grok" || owner == "moonshotai" && brand == "kimi" || (owner is "z-ai" or "thudm") && brand == "zhipu" || owner == "deepseek-ai" && brand == "deepseek")) return null;
             }
             return brand;
         }
