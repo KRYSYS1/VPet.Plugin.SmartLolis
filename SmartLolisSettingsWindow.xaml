@@ -1244,6 +1244,11 @@
                                 <TextBlock x:Name="txtCodingFolderLabel" Text="Selected project" Style="{StaticResource FieldLabelStyle}" Margin="0,8,0,4" />
                                 <TextBox x:Name="txtCodingFolder" IsReadOnly="True" />
                                 <TextBlock x:Name="txtCodingHint" Text="Requires VS Code and the Kilo Code extension installed in it." Style="{StaticResource HintStyle}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <CheckBox x:Name="chkObserveVsCode" Style="{StaticResource BlueToggleStyle}" Margin="0,0,8,0" />
+                                    <TextBlock x:Name="txtObserveVsCodeLabel" Text="Notice VS Code activity" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock x:Name="txtObserveVsCodeHint" Style="{StaticResource HintStyle}" />
                             </StackPanel>
                         </Border>
                         <Border Background="#F4FAFE"

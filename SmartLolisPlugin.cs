@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -16,8 +17,44 @@ namespace VPet.Plugin.SmartLolis
         public SmartLolisService LlmService { get; private set; }
         public SmartLolisTtsService TtsService { get; private set; }
         public SmartLolisTalkBox TalkBoxInstance { get; private set; }
+        public Task<string> GenerateNightShiftGuestLineAsync(string guest) => LlmService.GenerateNightShiftGuestLineAsync(guest);
+        public Task<string> GenerateNightShiftGuestLineAsync(string guest, string language) => LlmService.GenerateNightShiftGuestLineAsync(guest, language);
+        public Task<string> GenerateNightShiftReactionAsync(string context, string language) => LlmService.GenerateNightShiftGuestLineAsync(context, language, reaction: true);
+        public Task<string> GenerateNightShiftOrderAsync(string catalog, string language) => LlmService.GenerateNightShiftGuestLineAsync(catalog, language, order: true);
+        public Task SpeakNightShiftGuestLineAsync(string text) => TtsService?.SpeakAsync(text) ?? Task.CompletedTask;
+        public Task SpeakNightShiftGuestLineAsync(string text, int seed) => TtsService?.SpeakGuestAsync(text, seed) ?? Task.CompletedTask;
+        public Task SpeakNightShiftGuestLineAsync(string text, int seed, string language) => TtsService?.SpeakGuestAsync(text, seed, language) ?? Task.CompletedTask;
+        public bool NightShiftAiAvailable => PluginSettings?.EnableLlm == true;
         internal SmartLolisVoiceOverlayManager VoiceOverlayManager { get; private set; }
         private Action<SayInfo> _globalSayHook;
+        private double? _musicThresholdBeforeSpeech;
+        private Action<Main> _pausedMusicHandler;
+
+        private void OnTtsPlayback(bool playing)
+        {
+            if (playing && _musicThresholdBeforeSpeech == null)
+            {
+                _musicThresholdBeforeSpeech = MW.Set.MusicCatch;
+                // VPet's detector reads a normalized system audio peak in [0, 1].
+                MW.Set.MusicCatch = 1;
+                // Suspend only the game's music callback, leaving other ticks intact.
+                var field = typeof(Main).GetField("TimeHandle", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (field?.GetValue(MW.Main) is Action<Main> handlers)
+                {
+                    _pausedMusicHandler = handlers.GetInvocationList().OfType<Action<Main>>()
+                        .FirstOrDefault(handler => ReferenceEquals(handler.Target, MW) && handler.Method.Name == "Handle_Music");
+                    if (_pausedMusicHandler != null) MW.Main.TimeHandle -= _pausedMusicHandler;
+                }
+                if (MW.Main.DisplayType?.Name == "music") MW.Main.DisplayToNomal();
+            }
+            else if (!playing && _musicThresholdBeforeSpeech is double previous)
+            {
+                if (MW.Set.MusicCatch == 1) MW.Set.MusicCatch = previous;
+                if (_pausedMusicHandler != null) MW.Main.TimeHandle += _pausedMusicHandler;
+                _pausedMusicHandler = null;
+                _musicThresholdBeforeSpeech = null;
+            }
+        }
 
         private SmartLolisSettingsWindow _settingsWindow;
         private SmartLolisChatHistoryWindow _chatHistoryWindow;
@@ -52,7 +89,7 @@ namespace VPet.Plugin.SmartLolis
                 var point = pet.PointToScreen(new System.Windows.Point(pet.ActualWidth / 2, pet.ActualHeight / 2));
                 var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)point.X, (int)point.Y));
                 return SmartLolisStereoPan.Calculate(point.X, screen.Bounds.Left, screen.Bounds.Width);
-            });
+            }, OnTtsPlayback);
             SmartLolisLog.Info("SmartLolis plugin loaded.");
 
             TalkBoxInstance = new SmartLolisTalkBox(this);
@@ -175,6 +212,8 @@ namespace VPet.Plugin.SmartLolis
             SmartLolisLog.Info("SmartLolis settings saved.");
         }
 
+        public override void EndGame() => MW.Dispatcher.Invoke(() => TtsService?.FinishPlayback(shutdown: true));
+
         public void ResetSettings()
         {
             var fresh = new SmartLolisSettings();
@@ -226,6 +265,7 @@ namespace VPet.Plugin.SmartLolis
             PluginSettings.EnableCoding = fresh.EnableCoding;
             PluginSettings.CodingProjectFolder = fresh.CodingProjectFolder;
             PluginSettings.CodingActivityName = fresh.CodingActivityName;
+            PluginSettings.ObserveVsCode = fresh.ObserveVsCode;
             PluginSettings.EnableCodingActivity = fresh.EnableCodingActivity;
             PluginSettings.EnableVoiceInputButton = fresh.EnableVoiceInputButton;
             PluginSettings.SttProvider = fresh.SttProvider;
@@ -425,6 +465,7 @@ namespace VPet.Plugin.SmartLolis
                 MW.Dispatcher.Invoke(() =>
                 {
                     isWorking = MW.Main.State == Main.WorkingState.Work;
+                    ObserveEditorTick();
                 });
 
                 if (isWorking)
@@ -473,6 +514,71 @@ namespace VPet.Plugin.SmartLolis
             catch (Exception ex)
             {
                 SmartLolisLog.Error("Activity poll failed.", ex);
+            }
+        }
+
+        private long _editorActiveSince;
+        private long _lastEditorCommentAttempt;
+        private int _observedEditorProcess;
+        private bool _editorCommentPending;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetLastInputInfo(ref LastInputInfo info);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LastInputInfo { public uint Size, Time; }
+
+        private bool CanObserveEditor() => PluginSettings.EnableLlm && PluginSettings.EnableCoding && PluginSettings.ObserveVsCode
+            && MW.Main.IsVisible && MW.Main.State == Main.WorkingState.Nomal && TalkBoxInstance?.CanShowEditorComment == true;
+
+        private static int ActiveEditorProcess()
+        {
+            var input = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+            if (!GetLastInputInfo(ref input) || unchecked((uint)Environment.TickCount - input.Time) > 60000) return 0;
+            if (GetWindowThreadProcessId(GetForegroundWindow(), out int pid) == 0 || pid <= 0) return 0;
+            try
+            {
+                using var process = System.Diagnostics.Process.GetProcessById(pid);
+                return process.ProcessName is "Code" or "Code - Insiders" ? pid : 0;
+            }
+            catch (ArgumentException) { return 0; }
+            catch (InvalidOperationException) { return 0; }
+            catch (System.ComponentModel.Win32Exception) { return 0; }
+        }
+
+        private void ObserveEditorTick()
+        {
+            int editor = CanObserveEditor() ? ActiveEditorProcess() : 0;
+            long now = Environment.TickCount64;
+            if (editor != _observedEditorProcess)
+            {
+                _observedEditorProcess = editor;
+                _editorActiveSince = now;
+            }
+            if (editor == 0 || _editorCommentPending || now - _editorActiveSince < 90000 ||
+                (_lastEditorCommentAttempt != 0 && now - _lastEditorCommentAttempt < 900000)) return;
+            if (PluginSettings.RequiresLlmApiKey() && string.IsNullOrWhiteSpace(PluginSettings.GetActiveLlmConfig().ApiKey)) return;
+
+            _lastEditorCommentAttempt = now;
+            _editorCommentPending = true;
+            long editorSessionStarted = _editorActiveSince;
+            _ = CommentAsync();
+            async Task CommentAsync()
+            {
+                try
+                {
+                    string text = await LlmService.GenerateEditorCommentAsync();
+                    if (!string.IsNullOrWhiteSpace(text) && CanObserveEditor() && ActiveEditorProcess() == editor &&
+                        _editorActiveSince == editorSessionStarted)
+                        MW.Main.Say(text);
+                }
+                catch (Exception ex) { SmartLolisLog.Error("VS Code activity comment failed.", ex); }
+                finally { _editorCommentPending = false; }
             }
         }
 

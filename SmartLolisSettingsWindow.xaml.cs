@@ -328,6 +328,7 @@ namespace VPet.Plugin.SmartLolis
             chkCoding.IsChecked = s.EnableCoding;
             txtCodingFolder.Text = s.CodingProjectFolder ?? "";
             chkCodingActivity.IsChecked = s.EnableCodingActivity;
+            chkObserveVsCode.IsChecked = s.ObserveVsCode;
             cmbCodingActivity.Items.Clear();
             foreach (var activity in _plugin.MW.Core.Graph.GraphConfig.Works)
             {
@@ -489,6 +490,7 @@ namespace VPet.Plugin.SmartLolis
             s.CodingProjectFolder = txtCodingFolder.Text;
             s.CodingActivityName = (cmbCodingActivity.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
             s.EnableCodingActivity = chkCodingActivity.IsChecked ?? true;
+            s.ObserveVsCode = chkObserveVsCode.IsChecked == true;
             s.ImageGenProvider = _currentImageGenProvider;
             s.ImageGenApiUrl = txtImageGenApiUrl.Text;
             s.SetImageGenApiKey(GetImageGenPasswordText());
@@ -678,6 +680,7 @@ namespace VPet.Plugin.SmartLolis
             s.CodingProjectFolder = txtCodingFolder.Text;
             s.CodingActivityName = (cmbCodingActivity.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
             s.EnableCodingActivity = chkCodingActivity.IsChecked ?? true;
+            s.ObserveVsCode = chkObserveVsCode.IsChecked == true;
             s.ImageGenProvider = _currentImageGenProvider;
             s.ImageGenApiUrl = txtImageGenApiUrl.Text;
             s.SetImageGenApiKey(GetImageGenPasswordText());
@@ -1861,6 +1864,8 @@ namespace VPet.Plugin.SmartLolis
             cmbCodingActivity.ToolTip = _currentUiLanguage switch { "ru" => "Занятие питомца во время вайб-кодинга", "zh" => "编程时宠物的活动", _ => "Pet activity during vibe coding" };
             txtCodingActivityLabel.Text = _currentUiLanguage switch { "ru" => "Занятие при разработке", "zh" => "开发时的活动", _ => "Activity during development" };
             chkCodingActivity.ToolTip = _currentUiLanguage switch { "ru" => "Запускать выбранное занятие во время создания файлов", "zh" => "创建文件时开始所选活动", _ => "Start the selected activity while creating files" };
+            txtObserveVsCodeLabel.Text = SttText("Замечать работу в VS Code", "Notice VS Code activity", "留意 VS Code 工作状态");
+            txtObserveVsCodeHint.Text = SttText("Питомец иногда комментирует работу в активном VS Code, даже в других проектах. Модель получает только сигнал активности, без кода, скриншотов и переписки Kilo. Не чаще раза в 15 минут.", "The pet occasionally reacts to activity in foreground VS Code, including other projects. The model receives only an activity signal, not code, screenshots or Kilo chats. At most once every 15 minutes.", "宠物偶尔会评论前台 VS Code 中的活动，也适用于其他项目。只向模型发送活动信号，不发送代码、截图或 Kilo 聊天。最多每 15 分钟一次。");
             txtCodingHint.Text = _currentUiLanguage switch { "ru" => "Для режима нужны установленная программа VS Code и расширение Kilo Code в ней. Выбери проект и попроси питомца создать файл: после подтверждения он займётся копирайтингом, а код появится в VS Code. Используются текущие URL, ключ и модель чата Smart Lolis; модель должна поддерживать инструменты. Без перезаписи и выполнения команд. Лимит: 20 файлов / 1 МБ / 5 минут.", "zh" => "需要安装 VS Code 及其中的 Kilo Code 扩展。选择项目并请求宠物创建文件：确认后宠物开始文案工作，代码将在 VS Code 中显示。使用 Smart Lolis 当前聊天 URL、密钥和模型（需支持工具调用）。不覆盖文件或执行命令。限制：20 个文件 / 1 MB / 5 分钟。", _ => "Requires VS Code and the Kilo Code extension installed in it. Select a project and ask the pet to create a file: after confirmation, the pet does Copywriting and the code appears in VS Code. Uses the current Smart Lolis chat URL, key and model (tool calls required). No overwrites or command execution. Limit: 20 files / 1 MB / 5 minutes." };
             txtImageGenTitle.Text = text["image_gen_title"];
             txtImageGenHint.Text = text["image_gen_hint"];
@@ -2508,6 +2513,8 @@ namespace VPet.Plugin.SmartLolis
             cmbCodingActivity.SelectionChanged += AnyChange;
             chkCodingActivity.Checked += AnyChange;
             chkCodingActivity.Unchecked += AnyChange;
+            chkObserveVsCode.Checked += AnyChange;
+            chkObserveVsCode.Unchecked += AnyChange;
             cmbNarratorVoice.SelectionChanged += AnyChange;
             cmbNarratorVoice.KeyUp += AnyChange;
             chkStreaming.Checked += AnyChange;
@@ -2701,6 +2708,7 @@ namespace VPet.Plugin.SmartLolis
             dirty |= (chkCoding.IsChecked ?? false) != sn.EnableCoding;
             dirty |= !string.Equals(txtCodingFolder.Text, sn.CodingProjectFolder ?? "");
             dirty |= (chkCodingActivity.IsChecked ?? true) != sn.EnableCodingActivity;
+            dirty |= (chkObserveVsCode.IsChecked == true) != sn.ObserveVsCode;
             string selectedCodingActivity = (cmbCodingActivity.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "";
             dirty |= !string.Equals(selectedCodingActivity, string.IsNullOrEmpty(sn.CodingActivityName) ? _loadedCodingActivity : sn.CodingActivityName);
             dirty |= !string.Equals(cmbNarratorVoice.Text ?? "", sn.NarratorVoiceId ?? "");

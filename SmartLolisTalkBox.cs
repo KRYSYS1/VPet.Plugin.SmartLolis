@@ -30,6 +30,7 @@ namespace VPet.Plugin.SmartLolis
         private string _lastUserText = "";
         private bool _llmStartedActivity;
         private bool _codingBusy;
+        internal bool CanShowEditorComment => IsEnabled && !_codingBusy && !_autoSeeBusy;
         private bool _ownsCodingActivity;
         internal void CodingActivityChanged() { _ownsCodingActivity = false; }
         private bool _isStartingVoiceInput;
@@ -449,7 +450,7 @@ namespace VPet.Plugin.SmartLolis
 
         private void RestoreTextInputVisualState()
         {
-            tbTalk.CaretBrush = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+            tbTalk.CaretBrush = new SolidColorBrush(Color.FromRgb(33, 76, 109));
             tbTalk.ClearValue(TextBox.SelectionBrushProperty);
             tbTalk.SelectionOpacity = 0.4;
             tbTalk.IsReadOnly = false;
@@ -1271,7 +1272,21 @@ namespace VPet.Plugin.SmartLolis
                         try
                         {
                             using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(5));
-                            var files = await SmartLolisCodingTask.RunAsync(folder, request, codingModel, timeout.Token);
+                            var files = await SmartLolisCodingTask.RunAsync(folder, request, codingModel, timeout.Token, phase =>
+                            {
+                                Dispatcher.Invoke(() =>
+                                {
+                                    string label = phase switch
+                                    {
+                                        "file-prepared" => T("Файл подготовлен во временной папке.", "File prepared in the staging folder.", "已在暂存文件夹中准备文件。"),
+                                        "staging-read" => T("Kilo прочитал данные во временной папке.", "Kilo read the staging folder.", "Kilo 已读取暂存文件夹。"),
+                                        "importing" => T("Переношу новые файлы в проект…", "Importing new files into the project…", "正在将新文件导入项目…"),
+                                        _ => T("Kilo работает над заданием…", "Kilo is working on the task…", "Kilo 正在处理任务…")
+                                    };
+                                    SmartLolisLog.Info("Coding phase: " + phase);
+                                    if (_ownsCodingActivity) _plugin.LlmService?.SetCurrentActivity(label);
+                                });
+                            });
                             try { SmartLolisVsCode.ShowFiles(folder, files); }
                             catch (Exception editorError)
                             {

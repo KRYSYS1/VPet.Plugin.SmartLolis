@@ -82,6 +82,7 @@ namespace VPet.Plugin.SmartLolis
         public bool EnableCoding { get; set; } = false;
         public string CodingProjectFolder { get; set; } = "";
         public string CodingActivityName { get; set; } = "";
+        public bool ObserveVsCode { get; set; }
         public bool EnableCodingActivity { get; set; } = true;
         public string ImageGenProvider { get; set; } = "LLM";
         public string ImageGenApiUrl { get; set; } = "";

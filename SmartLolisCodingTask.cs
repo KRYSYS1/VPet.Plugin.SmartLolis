@@ -49,7 +49,7 @@ namespace VPet.Plugin.SmartLolis
             };
         }
 
-        internal static async Task<List<string>> RunAsync(string folder, string task, LlmProviderConfig model, CancellationToken token)
+        internal static async Task<List<string>> RunAsync(string folder, string task, LlmProviderConfig model, CancellationToken token, Action<string> status = null)
         {
             CheckFolder(folder);
             object modelConfig = BuildModelConfig(model);
@@ -85,13 +85,22 @@ namespace VPet.Plugin.SmartLolis
                         try
                         {
                             var evt = JObject.Parse(line);
+                            string type = (string)evt["type"] ?? "event";
+                            if (type == "step_start") status?.Invoke("thinking");
+                            else if (type == "tool_use" && evt["part"] is JObject part &&
+                                part["state"] is JObject state && state.Value<string>("status") == "completed")
+                            {
+                                string tool = part.Value<string>("tool");
+                                if (tool is "write" or "edit" or "apply_patch") status?.Invoke("file-prepared");
+                                else if (tool is "read" or "glob" or "grep" or "list") status?.Invoke("staging-read");
+                            }
                             if ((string)evt["type"] == "error")
                             {
                                 errorEvent = true;
                                 SmartLolisLog.Info("Kilo error category: " + ((string)evt["error"]?["name"] ?? "unknown"));
                             }
                             if (diagnostics.Count >= 20) diagnostics.Dequeue();
-                            diagnostics.Enqueue((string)evt["type"] ?? "event");
+                            diagnostics.Enqueue(type);
                         }
                         catch (JsonException) { }
                     }
@@ -102,6 +111,7 @@ namespace VPet.Plugin.SmartLolis
                 await Task.WhenAll(stdout, stderr);
                 if (process.ExitCode != 0 || errorEvent) throw new InvalidOperationException("Kilo task failed using the Smart Lolis chat model. The model must support tool calls. No files were imported.");
                 token.ThrowIfCancellationRequested();
+                status?.Invoke("importing");
                 return ImportNewFiles(output, folder);
             }
             finally

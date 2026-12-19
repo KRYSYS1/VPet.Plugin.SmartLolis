@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -21,14 +22,19 @@ namespace VPet.Plugin.SmartLolis
         private readonly Func<double> _getStereoPan;
         private System.Windows.Threading.DispatcherTimer _panTimer;
         private string _playingFile;
+        private readonly Action<bool> _onPlayback;
+        private int _localPlaybackCount;
+        private readonly object _guestVoiceLock = new();
+        private readonly Dictionary<string, Task<string[]>> _guestFishVoices = new();
 
-        public SmartLolisTtsService(SmartLolisSettings settings, Func<double> getStereoPan = null)
+        public SmartLolisTtsService(SmartLolisSettings settings, Func<double> getStereoPan = null, Action<bool> onPlayback = null)
         {
             _settings = settings;
             _getStereoPan = getStereoPan;
+            _onPlayback = onPlayback;
             _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
             _mediaPlayer.MediaEnded += (_, _) => FinishPlayback();
-            if (Application.Current != null) Application.Current.Exit += (_, _) => FinishPlayback();
+            if (Application.Current != null) Application.Current.Exit += (_, _) => FinishPlayback(shutdown: true);
             _mediaPlayer.MediaFailed += (_, e) =>
             {
                 SmartLolisLog.Error("TTS media playback failed.", e.ErrorException);
@@ -70,10 +76,91 @@ namespace VPet.Plugin.SmartLolis
             await SpeakSegmentAsync(text, false);
         }
 
-        private async Task SpeakSegmentAsync(string text, bool narrator)
+        internal Task SpeakGuestAsync(string text, int seed, string language = "ru")
+        {
+            if (!_settings.EnableTts || string.IsNullOrWhiteSpace(text)) return Task.CompletedTask;
+            string[] voices = (_settings.TtsProvider ?? "").ToLowerInvariant() switch
+            {
+                "fish audio" => new[] { "a3b3f0a9c49340bd8fa722d83c81cb08", "5ac6fb7171ba419190700620738209d8", "6717a74323274cb296ea9a0da654c977", "b347db033a6549378b48d00acb0d06cd", "b545c585f631496c914815291da4e893" },
+                "openai" => new[] { "nova", "shimmer", "coral" },
+                "google" => language switch { "zh" => new[] { "cmn-CN-Standard-A", "cmn-CN-Standard-D" }, "en" => new[] { "en-US-Standard-C", "en-US-Standard-E", "en-US-Standard-F" }, _ => new[] { "ru-RU-Standard-A", "ru-RU-Standard-C", "ru-RU-Standard-E" } },
+                "polly" => language switch { "zh" => new[] { "Zhiyu" }, "en" => new[] { "Joanna", "Kendra", "Ivy" }, _ => new[] { "Tatyana" } },
+                _ => Array.Empty<string>()
+            };
+            return SpeakGuestWithCatalogAsync(text, seed, language, voices);
+        }
+
+        private async Task SpeakGuestWithCatalogAsync(string text, int seed, string language, string[] fallback)
+        {
+            string[] voices = fallback;
+            if (string.Equals(_settings.TtsProvider, "Fish Audio", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    Task<string[]> catalog;
+                    lock (_guestVoiceLock)
+                    {
+                        if (!_guestFishVoices.TryGetValue(language, out catalog))
+                            _guestFishVoices[language] = catalog = LoadGuestFishVoicesAsync(language, fallback);
+                    }
+                    voices = await catalog;
+                }
+                catch { voices = fallback; }
+            }
+            string voice = voices.Length == 0 ? null : voices[(int)((uint)seed % voices.Length)];
+            if (string.Equals(_settings.TtsProvider, "Fish Audio", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Guid.TryParse(voice, out var id) || IsBlockedFishVoice(voice)) voice = SafeFishVoice;
+                else voice = id.ToString("N");
+                SmartLolisLog.Info($"Night Shift guest Fish Audio reference_id: {voice}");
+                await SpeakWithFishAudioAsync(text, voice);
+                return;
+            }
+            await SpeakSegmentAsync(text, false, voice);
+        }
+
+        private async Task<string[]> LoadGuestFishVoicesAsync(string language, string[] fallback)
+        {
+            if (string.IsNullOrWhiteSpace(_settings.FishAudioApiKey)) return fallback;
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            string key = _settings.FishAudioApiKey.Trim();
+            var ids = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                for (int page = 1; page <= 3 && ids.Count < 24; page++)
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.fish.audio/model?self=false&page_size=100&sort_by=task_count&page_number=" + page + "&language=" + Uri.EscapeDataString(language));
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+                    using var response = await GuestVoiceCatalogClient.SendAsync(request, budget.Token);
+                    if (!response.IsSuccessStatusCode) break;
+                    var root = Newtonsoft.Json.Linq.JObject.Parse(await response.Content.ReadAsStringAsync(budget.Token));
+                    var values = (root["items"] ?? root["data"]) as Newtonsoft.Json.Linq.JArray;
+                    if (values == null || values.Count == 0) break;
+                    foreach (var voice in values.OfType<Newtonsoft.Json.Linq.JObject>())
+                    {
+                        string id = (string)(voice["_id"] ?? voice["id"]);
+                        if (!Guid.TryParse(id, out _) || IsBlockedFishVoice(id) || voice.Value<bool?>("dmca_taken_down") == true ||
+                            !string.IsNullOrEmpty(voice.Value<string>("takedown_category")) || voice.Value<string>("state") is not (null or "trained") ||
+                            voice.Value<string>("type") is not (null or "tts")) continue;
+                        string description = voice.Value<string>("description") + " " + voice.Value<string>("title");
+                        if (string.Equals(voice.Value<string>("gender"), "female", StringComparison.OrdinalIgnoreCase) ||
+                            System.Text.RegularExpressions.Regex.IsMatch(description, @"\b(female|woman|girl)\b|женск|女性|女声", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) ids.Add(id);
+                    }
+                    if (!SmartLolisFishCatalog.HasMore(root, page, values.Count)) break;
+                }
+            }
+            catch (Exception ex) { SmartLolisLog.Info("Night Shift voice catalog unavailable: " + ex.GetType().Name); }
+            var voices = ids.Concat(fallback).Where(id => !IsBlockedFishVoice(id)).Distinct(StringComparer.OrdinalIgnoreCase).Take(24).ToArray();
+            Random.Shared.Shuffle(voices.AsSpan());
+            return voices;
+        }
+
+        private static readonly HttpClient GuestVoiceCatalogClient = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+        { MaxResponseContentBufferSize = 4 * 1024 * 1024 };
+
+        private async Task SpeakSegmentAsync(string text, bool narrator, string voiceOverride = null)
         {
             string provider = (_settings.TtsProvider ?? "ElevenLabs").Trim();
-            string voiceOverride = null;
 
             if (narrator)
             {
@@ -159,7 +246,20 @@ namespace VPet.Plugin.SmartLolis
                     : _settings.LocalWindowsVoiceName?.Trim();
                 SmartLolisLog.Info($"Sending Local Windows TTS request. Voice: {(string.IsNullOrWhiteSpace(voice) ? "(default)" : voice)} | Text length: {text.Length}");
 
-                await RunLocalWindowsSpeechAsync(text, voice);
+                var dispatcher = Application.Current.Dispatcher;
+                await dispatcher.InvokeAsync(() =>
+                {
+                    _localPlaybackCount++;
+                    _onPlayback?.Invoke(true);
+                });
+                try { await RunLocalWindowsSpeechAsync(text, voice); }
+                finally
+                {
+                    await dispatcher.InvokeAsync(() =>
+                    {
+                        if (--_localPlaybackCount == 0 && _playingFile == null) _onPlayback?.Invoke(false);
+                    });
+                }
                 SmartLolisLog.Info("Local Windows TTS playback finished.");
             }
             catch (Exception ex)
@@ -413,6 +513,10 @@ namespace VPet.Plugin.SmartLolis
             }
         }
 
+        private const string SafeFishVoice = "a3b3f0a9c49340bd8fa722d83c81cb08";
+        private static bool IsBlockedFishVoice(string id) => Guid.TryParse(id, out var parsed) &&
+            parsed == new Guid("aa615eaff73f417e91cfbb4ea0e42df8");
+
         private async Task SpeakWithFishAudioAsync(string text, string voiceOverride = null)
         {
             if (string.IsNullOrWhiteSpace(_settings.FishAudioApiKey))
@@ -431,6 +535,11 @@ namespace VPet.Plugin.SmartLolis
                 string voiceId = !string.IsNullOrWhiteSpace(voiceOverride)
                     ? voiceOverride.Trim()
                     : _settings.FishAudioVoiceId?.Trim();
+                if (IsBlockedFishVoice(voiceId))
+                {
+                    SmartLolisLog.Info("Blocked Fish Audio voice replaced with a preset.");
+                    voiceId = SafeFishVoice;
+                }
                 if (!string.IsNullOrWhiteSpace(voiceId))
                     body["reference_id"] = voiceId;
 
@@ -579,8 +688,13 @@ namespace VPet.Plugin.SmartLolis
                 _playingFile = tempFile;
                 _mediaPlayer.Volume = Math.Clamp(_settings.TtsVolume, 0, 100) / 100.0;
                 UpdatePan(false);
-                _mediaPlayer.Open(new Uri(tempFile));
-                _mediaPlayer.Play();
+                try
+                {
+                    _mediaPlayer.Open(new Uri(tempFile));
+                    _onPlayback?.Invoke(true);
+                    _mediaPlayer.Play();
+                }
+                catch { FinishPlayback(); throw; }
                 _panTimer ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(80),
                     System.Windows.Threading.DispatcherPriority.Background, (_, _) => UpdatePan(true), Application.Current.Dispatcher);
                 _panTimer.Start();
@@ -603,11 +717,12 @@ namespace VPet.Plugin.SmartLolis
                 ? _mediaPlayer.Balance + (target - _mediaPlayer.Balance) * 0.35 : target;
         }
 
-        private void FinishPlayback()
+        internal void FinishPlayback(bool shutdown = false)
         {
             _panTimer?.Stop();
             _mediaPlayer.Stop();
             _mediaPlayer.Close();
+            if (shutdown || _localPlaybackCount == 0) _onPlayback?.Invoke(false);
             string file = _playingFile;
             _playingFile = null;
             if (file != null)
